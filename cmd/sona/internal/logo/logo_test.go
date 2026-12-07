@@ -1,7 +1,6 @@
 package logo
 
 import (
-	"image/color"
 	"testing"
 )
 
@@ -14,15 +13,18 @@ func TestDraw(t *testing.T) {
 		if a := img.NRGBAAt(0, 0).A; a != 0 {
 			t.Errorf("size %d: corner alpha %d, want transparent", size, a)
 		}
-		// The source dot is white and opaque.
-		if c := img.NRGBAAt(int(srcX*float64(size)), size/2); c != (color.NRGBA{R: 255, G: 255, B: 255, A: 255}) {
-			t.Errorf("size %d: source dot is %v, want white", size, c)
+		// The source dot is amber and opaque.
+		if c := img.NRGBAAt(int(srcX*float64(size)), size/2); c != source {
+			t.Errorf("size %d: source dot is %v, want %v", size, c, source)
 		}
 	}
-	// Between the branches, near the right edge, is background: indigo.
 	img := Draw(256)
-	c := img.NRGBAAt(230, 98) // (0.9, 0.385)
-	if c.A != 255 || c.B < 200 || c.R > 120 {
-		t.Errorf("background between branches is %v, want opaque indigo", c)
+	// Between the branches, near the right edge, is the tile.
+	if c := img.NRGBAAt(230, 98); c != tile { // (0.9, 0.385)
+		t.Errorf("background between branches is %v, want %v", c, tile)
+	}
+	// The middle output dot is light.
+	if c := img.NRGBAAt(int(dstX*float64(img.Bounds().Dx())), 128); c != branch {
+		t.Errorf("output dot is %v, want %v", c, branch)
 	}
 }

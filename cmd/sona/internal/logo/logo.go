@@ -1,5 +1,6 @@
-// Package logo draws Sona's logo: one source branching to three outputs,
-// in white on an indigo rounded square. It is drawn from geometry rather
+// Package logo draws Sona's logo: one source branching to three outputs.
+// The source is an amber dot, the branches and outputs are light, on a
+// graphite square: flat colours from the app's palette (docs/DESIGN.md). It is drawn from geometry rather
 // than stored as images, so every icon size is rendered sharp from the same
 // definition.
 package logo
@@ -10,19 +11,21 @@ import (
 	"math"
 )
 
-// Colors of the background gradient, from the top left to the bottom
-// right. The darker end is the app's accent color.
+// Colours, from the app's dark palette: the page, the text and the signal
+// amber.
 var (
-	gradientFrom = color.NRGBA{R: 0x81, G: 0x78, B: 0xff, A: 0xff}
-	gradientTo   = color.NRGBA{R: 0x4f, G: 0x46, B: 0xe5, A: 0xff}
+	tile   = color.NRGBA{R: 0x1b, G: 0x1a, B: 0x17, A: 0xff}
+	branch = color.NRGBA{R: 0xed, G: 0xe8, B: 0xdc, A: 0xff}
+	source = color.NRGBA{R: 0xf2, G: 0xa5, B: 0x16, A: 0xff}
 )
 
 // Geometry in a unit square.
 const (
 	margin      = 1.0 / 32 // transparent border, as Windows icons have
-	cornerFrac  = 0.225    // corner radius of the square
+	cornerFrac  = 0.14     // corner radius of the square
 	strokeWidth = 0.075
 	dotRadius   = 0.085
+	srcRadius   = 0.11 // the source dot is larger than the outputs
 	srcX, srcY  = 0.28, 0.5
 	dstX        = 0.74
 )
@@ -43,13 +46,11 @@ func Draw(size int) *image.NRGBA {
 			if bg == 0 {
 				continue
 			}
-			fg := coverage(glyphDistance(x, y, paths), px1)
-			// Gradient along the diagonal, then the glyph over it.
-			t := (float64(px) + float64(py)) / float64(2*size-2)
-			r := lerp(lerp(float64(gradientFrom.R), float64(gradientTo.R), t), 255, fg)
-			g := lerp(lerp(float64(gradientFrom.G), float64(gradientTo.G), t), 255, fg)
-			b := lerp(lerp(float64(gradientFrom.B), float64(gradientTo.B), t), 255, fg)
-			img.SetNRGBA(px, py, color.NRGBA{R: round8(r), G: round8(g), B: round8(b), A: round8(255 * bg)})
+			// The tile, the branches over it, then the source dot on top.
+			c := over(tile, branch, coverage(glyphDistance(x, y, paths), px1))
+			c = over(c, source, coverage(math.Hypot(x-srcX, y-srcY)-srcRadius, px1))
+			c.A = round8(255 * bg)
+			img.SetNRGBA(px, py, c)
 		}
 	}
 	return img
@@ -69,10 +70,10 @@ func squareDistance(x, y float64) float64 {
 	return outside + math.Min(math.Max(qx, qy), 0) - r
 }
 
-// glyphDistance is the signed distance from (x, y) to the glyph: the
-// source dot, the output dots and the branches.
+// glyphDistance is the signed distance from (x, y) to the light part of
+// the glyph: the output dots and the branches.
 func glyphDistance(x, y float64, paths [][]point) float64 {
-	d := math.Hypot(x-srcX, y-srcY) - dotRadius
+	d := math.Inf(1)
 	for _, dy := range dstY {
 		d = math.Min(d, math.Hypot(x-dstX, y-dy)-dotRadius)
 	}
@@ -116,5 +117,15 @@ func segmentDistance(x, y float64, a, b point) float64 {
 }
 
 func lerp(a, b, t float64) float64 { return a + (b-a)*t }
+
+// over blends c over base by coverage t, in opaque colours.
+func over(base, c color.NRGBA, t float64) color.NRGBA {
+	return color.NRGBA{
+		R: round8(lerp(float64(base.R), float64(c.R), t)),
+		G: round8(lerp(float64(base.G), float64(c.G), t)),
+		B: round8(lerp(float64(base.B), float64(c.B), t)),
+		A: 0xff,
+	}
+}
 
 func round8(v float64) uint8 { return uint8(math.Max(0, math.Min(255, math.Round(v)))) }
