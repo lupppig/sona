@@ -35,7 +35,16 @@ func main() {
 	cfgPath := flag.String("config", filepath.Join(cfgDir, "Sona", "config.json"), "settings `file`")
 	background := flag.Bool("background", false, "start minimized, as when started at sign-in")
 	startPage := flag.String("page", "apps", "page to open: apps, devices or settings")
+	unregisterFlag := flag.Bool("unregister", false, "remove Sona's start at sign-in and browser registrations, then exit (the installer runs this on uninstall)")
 	flag.Parse()
+
+	if *unregisterFlag {
+		if err := unregister(); err != nil {
+			fmt.Fprintln(os.Stderr, "sona:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 
 	if !acquireSingleInstance() {
 		showError("Sona is already running.")

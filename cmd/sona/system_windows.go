@@ -70,6 +70,13 @@ func setStartup(on bool) error {
 	return k.SetStringValue(runValue, cmd)
 }
 
+// unregister removes what Sona registers with Windows outside its own
+// folders: start at sign-in and the browser extension's host. Settings and
+// the log are kept.
+func unregister() error {
+	return errors.Join(setStartup(false), unregisterBrowserHost())
+}
+
 // acquireSingleInstance returns false if another Sona is running. Two
 // instances would fight over the same applications' routes.
 func acquireSingleInstance() bool {
