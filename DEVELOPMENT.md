@@ -29,6 +29,9 @@
 | `make extension-test` | syntax-checks the extension and runs its tests (Node 22+)                       |
 | `make extension`      | copies the browser extension to a Windows folder to load unpacked (from WSL)    |
 
+The app's visual design, its palette, type and components, is described
+in [docs/DESIGN.md](docs/DESIGN.md).
+
 Run `make check` before pushing. Releases are described in
 [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -45,7 +48,9 @@ platform/wasapi      Windows backend via WASAPI (pure Go COM): output devices,
 cmd/sona             the desktop app (own module, Gio): UI, controller, settings
 cmd/sona/internal    the logo, drawn in code, and the Windows icon and version
                      resource generator that make app runs (genres, winres);
-                     applications' icons read from their executables (appicon)
+                     applications' icons read from their executables (appicon);
+                     the embedded IBM Plex fonts (fonts)
+packaging/windows    the MSI installer's definition (built with wixl)
 browser/chromium     browser extension for routing tabs (JavaScript; see its README)
 scripts/             development helpers (wintest.sh, release-notes.sh)
 examples/offline-mix hardware-free walkthrough rendering to WAV files

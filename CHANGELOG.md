@@ -12,19 +12,26 @@ First release. Windows only.
 
 ### Desktop app
 
+- A patch-bay design (docs/DESIGN.md): a routing grid of apps and
+  devices, channel strips for outputs, live LED meters, each app's own
+  icon, and IBM Plex type, in light and dark.
 - Lists the applications playing audio, with volume and mute for each.
-- Routes an application to one or more output devices. The first device
-  plays the application itself; further devices play copies.
+- Routes an application to one or more output devices by patching it in
+  the grid. The first device plays the application itself; further
+  devices play copies.
 - Remembers routes and reapplies them when an application or Sona
   restarts.
-- Shows output devices, whether they are connected, and what Sona plays on
-  them; diagnostics show each copy's queue, underruns and clock drift.
+- Shows output devices, whether they are connected, what plays on them and
+  their level; diagnostics show each copy's queue, underruns and clock
+  drift, and can be copied for a bug report.
 - Light and dark themes, following Windows by default, and an option to
   start at sign-in.
 - An icon, and version information that names the app "Sona" in Windows.
 - Shows browser tabs routed with Sona's browser extension under their
-  browser, with their own devices, volume and mute (Settings > Browser
-  tabs).
+  browser, with their own devices, volume and mute, and whether the
+  extension is connected (Settings > Browser tabs).
+- A per-user MSI installer, with a Start menu entry; uninstalling removes
+  Sona's registrations with Windows.
 
 ### Browser extension (`browser/chromium`)
 
