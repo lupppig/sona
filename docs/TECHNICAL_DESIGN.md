@@ -1,7 +1,7 @@
 # Sona technical design
 
-Status: Stage 1 (foundation). Sections marked **planned** describe intended
-design that has no code yet.
+Status: Stage 3 (Windows integration). Sections marked **planned** describe
+intended design that has no code yet.
 
 ## Goals
 
@@ -156,18 +156,20 @@ via `ActivateAudioInterfaceAsync` with `VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK`
 and `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`. It can include or exclude
 a process tree, which matters for browsers whose audio runs in a child
 process. Microsoft's ApplicationLoopback sample states a requirement of
-Windows 10 build 20348 or later. This is the documented path, and Stage 3
-starts here.
+Windows 10 build 20348 or later. **Implemented** as `wasapi.CaptureProcess`;
+see *Process capture* below.
 
 **Rerouting is not capturing.** Process loopback copies an app's audio; the
 app keeps playing on its original device. Routing Spotify to headphones by
 capture alone therefore plays it twice. The options, each to be validated on
 hardware before choosing:
 
-1. *Capture and mute the source session* via its `ISimpleAudioVolume`. It is
-   **unverified** whether process loopback taps the stream before or after
-   session volume. If after, muting the source also silences the capture and
-   this option fails.
+1. *Capture and mute the source session* via its `ISimpleAudioVolume`.
+   **Ruled out on hardware**: process loopback taps the stream after
+   session volume, so muting the source also silences the capture
+   (`TestCaptureProcess` measures 0.0999 before muting and 0.0000 after).
+   Windows also persists session mute per application, so a mute Sona
+   left behind would outlive Sona.
 2. *Per-application default endpoint* through the undocumented
    `IAudioPolicyConfig` interface, the mechanism behind Windows' "App volume
    and device preferences" page. This moves the app's own output, so no
@@ -178,9 +180,9 @@ hardware before choosing:
    kernel-mode driver. Its development, signing and support cost is out of
    scope for the MVP.
 
-Likely outcome to test first: option 2 for "send app X to device Y", with
-the capture path used where Sona must process or duplicate audio (one app on
-two devices, SDK streams, effects). Both would be exposed through the same
+With option 1 gone, option 2 is next to evaluate for "send app X to device
+Y". The capture path stays for cases where Sona must process or duplicate
+audio (one app on two devices, effects, mixing with SDK streams). Both would be exposed through the same
 routing API, with the backend reporting which mechanism is in use.
 
 **Clock drift.** A captured stream is clocked by its source device and
@@ -193,7 +195,11 @@ enough with real WASAPI period jitter.
 **Device events.** `IMMNotificationClient` reports endpoint
 arrival and removal, and render calls fail with `AUDCLNT_E_DEVICE_INVALIDATED`
 when a device disappears mid-stream. Both map onto `Output.Close` and
-`AddOutput` with the same endpoint ID.
+`AddOutput` with the same endpoint ID. **Implemented**: the backend registers
+for notifications before its first enumeration, then reconciles its devices
+against a fresh enumeration after each burst of notifications (coalesced
+over 100 ms) rather than interpreting individual events. A device whose mix
+format changed is closed and reopened in the new format.
 
 **Go and COM.** `platform/wasapi` calls COM vtables through the standard
 library's `syscall` package, so it adds no dependency and needs no cgo.
@@ -215,8 +221,15 @@ Choices that matter:
   calls.
 - **Device loss:** when a device fails with `AUDCLNT_E_DEVICE_INVALIDATED`,
   its render loop ends and its `sona.Output` is closed, which keeps routes
-  to it requested. Re-adding the device when it returns needs endpoint
-  notifications, which are not implemented yet.
+  to it requested. It also triggers a reconcile, which reopens the device
+  if it is still present (for example after a format change).
+- **COM objects implemented in Go:** the notification client and the
+  activation completion handler are Go structs whose first word is a
+  vtable of `syscall.NewCallback` functions. The vtable is built once per
+  interface because callback slots are never freed. COM's reference count
+  is ignored: the Go owner keeps the object registered, and so reachable,
+  until Windows can no longer call it. Callbacks find the Go object through
+  that registry instead of converting a `uintptr` back to a pointer.
 - **Loopback level:** loopback capture of a device with hardware volume
   measured the played level exactly (0.0997 for a 0.1 tone) with the
   endpoint at -3.7 dB. This confirms that loopback taps the mix before
@@ -226,6 +239,32 @@ Choices that matter:
   correction within about ±50 ppm and no underruns. A first attempt that
   wrote one block per `time.Ticker` tick lost audio whenever a tick was
   dropped. Producers must pace by elapsed time, not by tick count.
+
+### Process capture
+
+`wasapi.Sessions` lists audio sessions (`IAudioSessionManager2`) on every
+active output device, with the owning process ID and executable.
+`wasapi.CaptureProcess(engine, pid, opts)` captures that process tree into
+a live stream:
+
+- **Activation** is asynchronous (`ActivateAudioInterfaceAsync` on the
+  virtual process-loopback device). The client has no mix format, so Sona
+  asks for float32 at 48 kHz stereo by default and Windows converts.
+- **One thread per capture**, in the MTA and registered with MMCSS. It waits
+  on the client's packet event and the process handle together, so it ends
+  promptly with `ErrProcessExited` when the application exits. The process
+  handle also stops the PID from being reused while the capture holds it.
+- **The stream is live** (`DefaultCaptureLatency`, 30 ms), because the
+  capture is clocked by the application's device and played on others.
+  Windows signals packets only while the application is playing. During
+  silence the routes run dry and prebuffer again when audio resumes, which
+  shows in the route's underrun count.
+- **Lifetime**: the capture owns its stream and closes it when it ends;
+  closing the stream from outside ends the capture. Re-capturing an
+  application after it restarts (it gets a new PID) is the job of the
+  planned capture manager, keyed by application identity.
+- **Feedback guard**: capturing Sona's own process is refused, since routing
+  that capture back to a device would loop.
 
 ### macOS, Android, iOS
 
@@ -245,8 +284,8 @@ See [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md) for status.
 | Component            | Responsibility                                                     | Stage |
 | -------------------- | ------------------------------------------------------------------ | ----- |
 | timestamps           | per-buffer capture/presentation times, end-to-end latency          | 3     |
-| `platform/wasapi`    | endpoint notifications, process loopback capture, session discovery | 3     |
-| capture manager      | turns platform capture sessions into streams                       | 3     |
+| `platform/wasapi`    | moving an application's own output (per-app default device)       | 3     |
+| capture manager      | follows applications across restarts; remembered captures          | 4     |
 | config persistence   | remembered routes keyed by application identity                    | 4     |
 | C ABI (`bindings/c`) | `c-shared` library for non-Go hosts                                | 5     |
 | desktop app          | consumer UI on the public API; framework choice to be documented   | 4     |

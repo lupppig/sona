@@ -26,15 +26,16 @@ Run `make check` before pushing.
 internal/buffer      SPSC ring buffer used for every route queue
 internal/dsp         allocation-free mixing, gain ramps, clamping, resampling
 internal/clock       drift controller for queues between clock domains
-platform/wasapi      Windows backend: output devices via WASAPI (pure Go COM)
+platform/wasapi      Windows backend via WASAPI (pure Go COM): output devices,
+                     device events, session discovery, process capture
 scripts/             development helpers (wintest.sh)
 examples/offline-mix hardware-free walkthrough rendering to WAV files
 docs/                design notes, platform status, SDK guide, ADRs
 ```
 
 Packages are added when there is code for them, not ahead of time.
-`docs/TECHNICAL_DESIGN.md` describes where planned components (capture,
-platform backends, timestamps) will live.
+`docs/TECHNICAL_DESIGN.md` describes where planned components (rerouting,
+other platform backends, timestamps) will live.
 
 ## Rules for the render path
 
@@ -68,7 +69,14 @@ The script cross-compiles the test binary into
 `%LOCALAPPDATA%\sona-dev` (override with `SONA_WIN_DIR`) and runs it on the
 Windows host. The playback test briefly plays a quiet 1 kHz tone on the
 default output device. The live-stream test plays about 20 seconds of
-silence. On native Windows, run `go test` in `platform/wasapi` with
+silence. The session and capture tests start the test binary a second
+time as a separate process (`SONA_TONE_HELPER`) that plays a quiet tone
+for the test to discover and capture. One capture test mutes that
+process's session in the Windows volume mixer and unmutes it afterwards;
+Windows remembers the setting for `wasapi.test.exe`.
+
+`TestHotPlug` is interactive and needs `SONA_HW_HOTPLUG=1`: unplug an
+output device while it runs and plug it back in. On native Windows, run `go test` in `platform/wasapi` with
 `SONA_HW_TEST=1` set.
 
 ## Benchmarks

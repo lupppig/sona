@@ -1,11 +1,14 @@
 # Platform support
 
 Statuses: **Supported** (implemented and tested on real hardware),
-**Partially supported**, **Unsupported** (the platform does not allow it),
-**Not yet implemented**.
+**Partially supported**, **Implemented, not verified** (code and automated
+tests exist, but the behaviour has not been exercised on real hardware),
+**Unsupported** (the platform does not allow it), **Not yet implemented**.
 
 Last updated during Stage 3. The Windows backend (`platform/wasapi`) plays
-to output devices; capture and device events are not implemented yet.
+to output devices, follows device changes, lists application audio
+sessions and captures individual applications. It cannot yet move an
+application's own output to another device.
 
 ## Engine (all platforms)
 
@@ -35,9 +38,10 @@ any operating-system audio integration exists.
 | ----------------------------------- | ------------------------------- | -------------------------------------- | ------------------------------------------------ | ------------------------------------- |
 | Output device enumeration           | Supported¹                      | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
 | Playback through a device           | Supported¹                      | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
-| Device connect/disconnect events    | Not yet implemented             | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
-| Capture another app's audio         | Not yet implemented (WASAPI process loopback, build 20348+) | Not yet implemented (Core Audio process taps, 14.2+, user permission) | Not yet implemented (AudioPlaybackCapture; needs MediaProjection consent, and apps can opt out) | Unsupported                           |
-| Move another app's output to a different device | Not yet implemented (approach under evaluation, see design doc) | Not yet implemented | Unsupported                                      | Unsupported                           |
+| Device connect/disconnect events    | Implemented, not verified²      | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
+| List apps playing audio             | Supported¹                      | Not yet implemented                    | Not yet implemented                              | Unsupported                           |
+| Capture another app's audio         | Supported¹ ³ (WASAPI process loopback) | Not yet implemented (Core Audio process taps, 14.2+, user permission) | Not yet implemented (AudioPlaybackCapture; needs MediaProjection consent, and apps can opt out) | Unsupported                           |
+| Move another app's output to a different device | Not yet implemented⁴             | Not yet implemented | Unsupported                                      | Unsupported                           |
 | SDK streams from apps embedding Sona | Supported (engine level)       | Supported (engine level)               | Not yet implemented (needs bindings)             | Not yet implemented (needs bindings)  |
 
 The platform notes in parentheses describe what the OS offers according to
@@ -52,7 +56,30 @@ hardware tests in `platform/wasapi` check the following:
   device at the expected level, measured by loopback capture of that device.
 - **Live stream stability:** a live stream on the device settles and runs
   without underruns or overruns.
-- **No allocations:** the per-period WASAPI calls don't allocate.
+- **No allocations:** the per-period WASAPI calls and the capture loop
+  don't allocate.
+- **Sessions:** a second process playing a tone is listed with its process
+  ID, executable and device.
+- **Capture:** capturing that process delivers its tone at the level it
+  played (0.0999 for 0.1). The capture ends with `ErrProcessExited` when
+  the process is killed.
 
 Not yet tested: arm64, Bluetooth devices, exclusive mode (not implemented),
 and behaviour under heavy system load.
+
+² Devices are opened when they appear and closed when they disappear or
+change format, driven by `IMMNotificationClient`. Automated hardware tests
+cover starting and stopping the backend and calling the notification
+callbacks the way Windows does. Unplugging and replugging a device
+(`TestHotPlug`, interactive) has not been run yet.
+
+³ Captures a process and its child processes, converted by Windows to
+48 kHz stereo by default. Capture is a copy: the application still plays
+on its own device. Muting it there (in the volume mixer or through its
+session) also silences the capture, as a hardware test shows. Microsoft
+documents process loopback for build 20348 and later; it was verified on
+build 22000. Capturing real applications such as Spotify or a browser,
+rather than the test's helper process, has not been tested.
+
+⁴ Process loopback cannot do this alone (see ³). The remaining candidate is
+Windows' per-application default device; see the design doc.

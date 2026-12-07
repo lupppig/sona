@@ -24,11 +24,15 @@ Early development (Stage 3 of 5). What works today:
   audio callback.
 
 - Playing to Windows output devices through WASAPI (`platform/wasapi`),
-  verified on Windows 11 hardware.
+  verified on Windows 11 hardware, and following devices as they are
+  plugged in and removed.
+- Listing which applications are playing audio on Windows, and capturing
+  one application's audio (WASAPI process loopback) into a stream that
+  can be routed like any other.
 
-What does not exist yet: capturing or rerouting other applications' audio,
-device hot-plug handling, other operating systems, and the desktop
-application. See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) for
+What does not exist yet: *moving* another application's audio to a
+different device (capture copies it; the application still plays on its
+own device), other operating systems, and the desktop application. See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) for
 the exact matrix. Windows is the first platform target.
 
 ## Quick look

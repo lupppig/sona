@@ -135,6 +135,38 @@ play there. When you `AddOutput` again with the same `DeviceID`, routes come
 back with their volume and mute settings. Use a stable identifier for the ID
 (for example the OS endpoint ID), not an index.
 
+## Windows: devices and other applications
+
+If you don't have an audio stack, `platform/wasapi` drives the engine's
+outputs on Windows. It adds every active output device, using its endpoint
+ID as the `DeviceID`, and follows devices as they come and go:
+
+```go
+backend, err := wasapi.Start(engine, wasapi.Options{Logger: slog.Default()})
+if err != nil {
+	return err
+}
+defer backend.Close()
+```
+
+It can also capture another application's audio into a stream. `Sessions`
+lists the applications playing audio, and `CaptureProcess` captures one by
+process ID, including its child processes:
+
+```go
+c, err := wasapi.CaptureProcess(engine, pid, wasapi.CaptureOptions{})
+if err != nil {
+	return err
+}
+defer c.Close()
+err = c.Stream().SetOutputs(headphonesID)
+```
+
+The capture ends by itself when the application exits (`c.Done()`,
+`c.Err()` is `wasapi.ErrProcessExited`) and closes its stream. A capture is
+a copy: the application keeps playing on its own device, and muting it
+there mutes the capture too. See `docs/PLATFORM_SUPPORT.md`.
+
 ## Events and diagnostics
 
 ```go
