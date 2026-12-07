@@ -98,37 +98,45 @@ func listOutputDevices(en comObject) ([]Device, error) {
 	if err != nil {
 		return nil, err
 	}
+	var devices []Device
+	err = eachActiveOutput(en, func(dev comObject) error {
+		d, err := describeDevice(dev)
+		if err != nil {
+			return err
+		}
+		d.Default = d.ID == defaultID
+		devices = append(devices, d)
+		return nil
+	})
+	return devices, err
+}
 
+// eachActiveOutput calls fn for every active output endpoint. dev is only
+// valid during the call. A device can disappear between enumeration and
+// inspection, so errors saying so are skipped rather than failing the
+// whole listing.
+func eachActiveOutput(en comObject, fn func(dev comObject) error) error {
 	var coll comObject
 	if err := check("EnumAudioEndpoints", comCall(en, enumEnumAudioEndpoints, eRender, deviceStateActive, uintptr(unsafe.Pointer(&coll)))); err != nil {
-		return nil, err
+		return err
 	}
 	defer release(coll)
 	var count uint32
 	if err := check("IMMDeviceCollection.GetCount", comCall(coll, collGetCount, uintptr(unsafe.Pointer(&count)))); err != nil {
-		return nil, err
+		return err
 	}
-
-	devices := make([]Device, 0, count)
 	for i := uint32(0); i < count; i++ {
 		var dev comObject
 		if err := check("IMMDeviceCollection.Item", comCall(coll, collItem, uintptr(i), uintptr(unsafe.Pointer(&dev)))); err != nil {
-			return nil, err
+			return err
 		}
-		d, err := describeDevice(dev)
+		err := fn(dev)
 		release(dev)
-		if err != nil {
-			// A device can disappear between enumeration and inspection;
-			// skip it rather than failing the whole listing.
-			if isHRESULT(err, audclntEDeviceInvalidated) || isHRESULT(err, eNotFound) {
-				continue
-			}
-			return nil, err
+		if err != nil && !isHRESULT(err, audclntEDeviceInvalidated) && !isHRESULT(err, eNotFound) {
+			return err
 		}
-		d.Default = d.ID == defaultID
-		devices = append(devices, d)
 	}
-	return devices, nil
+	return nil
 }
 
 // defaultOutputID returns "" when the system has no output device.
@@ -206,10 +214,15 @@ func friendlyName(dev comObject) (string, error) {
 }
 
 func activateAudioClient(dev comObject) (comObject, error) {
-	var client comObject
-	err := check("IMMDevice.Activate(IAudioClient)", comCall(dev, devActivate,
-		uintptr(unsafe.Pointer(&iidIAudioClient)), clsctxAll, 0, uintptr(unsafe.Pointer(&client))))
-	return client, err
+	return activate(dev, &iidIAudioClient)
+}
+
+// activate calls IMMDevice::Activate for the interface iid.
+func activate(dev comObject, iid *guid) (comObject, error) {
+	var obj comObject
+	err := check("IMMDevice.Activate", comCall(dev, devActivate,
+		uintptr(unsafe.Pointer(iid)), clsctxAll, 0, uintptr(unsafe.Pointer(&obj))))
+	return obj, err
 }
 
 // waveFormatExtensible mirrors WAVEFORMATEXTENSIBLE. Go's natural alignment
