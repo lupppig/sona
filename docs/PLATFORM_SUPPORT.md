@@ -7,8 +7,8 @@ tests exist, but the behaviour has not been exercised on real hardware),
 
 Last updated during Stage 3. The Windows backend (`platform/wasapi`) plays
 to output devices, follows device changes, lists application audio
-sessions and captures individual applications. It cannot yet move an
-application's own output to another device.
+sessions, moves applications to other devices and captures individual
+applications.
 
 ## Engine (all platforms)
 
@@ -41,7 +41,7 @@ any operating-system audio integration exists.
 | Device connect/disconnect events    | Implemented, not verified²      | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
 | List apps playing audio             | Supported¹                      | Not yet implemented                    | Not yet implemented                              | Unsupported                           |
 | Capture another app's audio         | Supported¹ ³ (WASAPI process loopback) | Not yet implemented (Core Audio process taps, 14.2+, user permission) | Not yet implemented (AudioPlaybackCapture; needs MediaProjection consent, and apps can opt out) | Unsupported                           |
-| Move another app's output to a different device | Not yet implemented⁴             | Not yet implemented | Unsupported                                      | Unsupported                           |
+| Move another app's output to a different device | Supported¹ ⁴ (undocumented interface) | Not yet implemented | Unsupported                                      | Unsupported                           |
 | SDK streams from apps embedding Sona | Supported (engine level)       | Supported (engine level)               | Not yet implemented (needs bindings)             | Not yet implemented (needs bindings)  |
 
 The platform notes in parentheses describe what the OS offers according to
@@ -81,5 +81,19 @@ documents process loopback for build 20348 and later; it was verified on
 build 22000. Capturing real applications such as Spotify or a browser,
 rather than the test's helper process, has not been tested.
 
-⁴ Process loopback cannot do this alone (see ³). The remaining candidate is
-Windows' per-application default device; see the design doc.
+⁴ Uses Windows' per-application default device (`IAudioPolicyConfig`), the
+setting behind "App volume and device preferences". It is undocumented, so
+a Windows update could change or remove it; Sona then reports
+`ErrAppRoutingUnavailable`. Verified on build 22000 with a helper process
+that plays on the default device:
+- a preference set before the process opens its stream sends all of its
+  audio to the chosen device (0.1000 there, 0.0015 on the default);
+- for a stream already playing, Windows tells the process its default
+  device changed. A helper that reopens its stream then, as Chromium-based
+  applications do, moves within a second. Applications that don't react
+  move only when they next open a stream;
+- the preference belongs to the executable and persists until cleared;
+- processes that have not used audio yet are refused.
+
+Moving real applications such as Spotify has not been tested; use
+`examples/winroute` to try it.

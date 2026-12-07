@@ -165,7 +165,19 @@ err = c.Stream().SetOutputs(headphonesID)
 The capture ends by itself when the application exits (`c.Done()`,
 `c.Err()` is `wasapi.ErrProcessExited`) and closes its stream. A capture is
 a copy: the application keeps playing on its own device, and muting it
-there mutes the capture too. See `docs/PLATFORM_SUPPORT.md`.
+there mutes the capture too.
+
+To move an application instead of copying it, set its per-application
+default device:
+
+```go
+err := wasapi.SetAppOutput(pid, headphonesID) // "" sends it back to the default
+```
+
+Windows applies this to every process of the application's executable and
+remembers it after Sona exits, so clear it when the user removes the
+route. It relies on an undocumented Windows interface. See
+`docs/PLATFORM_SUPPORT.md` for what was verified.
 
 ## Events and diagnostics
 

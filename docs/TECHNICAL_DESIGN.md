@@ -173,17 +173,16 @@ hardware before choosing:
 2. *Per-application default endpoint* through the undocumented
    `IAudioPolicyConfig` interface, the mechanism behind Windows' "App volume
    and device preferences" page. This moves the app's own output, so no
-   capture is needed and no latency is added. Risks: it is undocumented, its
-   interface IDs have changed between Windows builds, and some applications
-   only pick up the change when they reopen their audio stream.
+   capture is needed and no latency is added. **Implemented** as
+   `wasapi.SetAppOutput`; see *Moving applications* below.
 3. *Virtual audio device driver*: the most control, but it requires a signed
    kernel-mode driver. Its development, signing and support cost is out of
    scope for the MVP.
 
-With option 1 gone, option 2 is next to evaluate for "send app X to device
-Y". The capture path stays for cases where Sona must process or duplicate
-audio (one app on two devices, effects, mixing with SDK streams). Both would be exposed through the same
-routing API, with the backend reporting which mechanism is in use.
+Sona uses option 2 for "send app X to device Y" and capture where it must
+process or duplicate audio (one app on two devices, effects, mixing with
+SDK streams). The planned application router will expose both through one
+routing call and report which mechanism is in use.
 
 **Clock drift.** A captured stream is clocked by its source device and
 rendered on another device's clock. Even nominally identical 48 kHz clocks
@@ -266,6 +265,33 @@ a live stream:
 - **Feedback guard**: capturing Sona's own process is refused, since routing
   that capture back to a device would loop.
 
+### Moving applications
+
+`wasapi.SetAppOutput(pid, device)` sets a process's per-application
+default render device for the console and multimedia roles, the way the
+settings page does; an empty device clears it.
+
+The interface is undocumented. Sona's knowledge of it comes from
+EarTrumpet, an open-source volume mixer: `RoGetActivationFactory` on
+`Windows.Media.Internal.AudioPolicyConfig`, with
+`SetPersistedDefaultAudioEndpoint` and `GetPersistedDefaultAudioEndpoint` at
+vtable slots 25 and 26. Its IID changed in build 21390, so both known IIDs
+are tried. Devices are passed as interface paths
+(`\\?\SWD#MMDEVAPI#<endpoint ID>#{e6327cad-…}`), not endpoint IDs. Slot 27
+clears every application's preference on the system; Sona never calls it.
+
+Behaviour measured on build 22000 (`policy_windows_test.go`):
+
+- **Keyed by executable, persisted.** Setting it through one process sets
+  it for every process of that executable, now and after restarts. Sona
+  must clear what it set when the user removes a route.
+- **Only for processes that have used audio.** Others get `E_INVALIDARG`.
+  `Sessions` lists the processes that qualify.
+- **Live streams.** Windows does not move a stream that is already open.
+  It sends the process `OnDefaultDeviceChanged`, and the application
+  decides whether to reopen. Applications that open a specific device
+  rather than the default are not affected at all.
+
 ### macOS, Android, iOS
 
 Not started. Known constraints that shape the design:
@@ -284,7 +310,7 @@ See [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md) for status.
 | Component            | Responsibility                                                     | Stage |
 | -------------------- | ------------------------------------------------------------------ | ----- |
 | timestamps           | per-buffer capture/presentation times, end-to-end latency          | 3     |
-| `platform/wasapi`    | moving an application's own output (per-app default device)       | 3     |
+| application router   | one routing call per app: move when possible, capture to duplicate | 4     |
 | capture manager      | follows applications across restarts; remembered captures          | 4     |
 | config persistence   | remembered routes keyed by application identity                    | 4     |
 | C ABI (`bindings/c`) | `c-shared` library for non-Go hosts                                | 5     |
