@@ -1,0 +1,178 @@
+# Sona SDK guide
+
+This guide is for developers adding Sona to an existing Go program. For
+design background see [TECHNICAL_DESIGN.md](TECHNICAL_DESIGN.md).
+
+```sh
+go get github.com/lupppig/sona
+```
+
+Sona needs Go 1.22+, has no dependencies outside the standard library and
+does not use cgo.
+
+## Concepts
+
+| Type      | What it is                                                                 |
+| --------- | -------------------------------------------------------------------------- |
+| `Engine`  | Owns streams, outputs and routes. Create with `sona.New`, release with `Close`. |
+| `Stream`  | Audio you produce. You `Write` PCM into it.                                |
+| `Output`  | A mix destination. You (or a platform backend) `Render` from it.           |
+| route     | A stream playing on an output, with its own volume, mute and queue.        |
+| `Format`  | Sample rate and channel count of interleaved float32 PCM.                  |
+
+## Integrating with an audio stack you already have
+
+Sona does not need to open audio devices itself. If your program already has
+an audio callback (PortAudio, miniaudio, oto, a native render thread), add an
+output for it and call `Render` from that callback:
+
+```go
+engine, err := sona.New(sona.Config{Logger: slog.Default()})
+if err != nil {
+	return err
+}
+defer engine.Close()
+
+format := sona.Format{SampleRate: 48000, Channels: 2}
+main, err := engine.AddOutput(sona.OutputConfig{ID: "main", Name: "Main mix", Format: format})
+if err != nil {
+	return err
+}
+
+// In your existing device callback, where out is the device's interleaved
+// float32 buffer:
+func onAudio(out []float32) {
+	main.Render(out)
+}
+```
+
+If your device wants int16, render into a preallocated float32 buffer and
+convert it in the callback. Don't allocate a new buffer per callback.
+
+Each part of your program that makes sound opens its own stream:
+
+```go
+music, err := engine.OpenStream(sona.StreamConfig{Name: "music", Format: format})
+if err != nil {
+	return err
+}
+defer music.Close()
+
+if err := music.SetOutputs("main"); err != nil {
+	return err
+}
+
+// Producer goroutine:
+for block := range decodedBlocks {
+	if err := music.Write(block); err != nil { // or WriteInt16
+		return err
+	}
+}
+```
+
+Sending the same stream to several outputs is one call:
+`music.SetOutputs("main", "headphones")`. Each route has independent volume
+and mute: `music.SetRouteVolume("headphones", 0.6)`.
+
+## Pacing producers
+
+`Write` never blocks. Each route holds at most `BufferFrames` frames
+(default 2048, about 43 ms at 48 kHz). Audio beyond that is dropped and
+counted as an overrun. Producers that generate audio faster than real time
+(file decoders, synthesizers) must pace themselves, for example by writing
+one block per device period, or by checking `RouteStats.BufferedFrames`
+from `engine.Stats()` and waiting while the queue is more than about half
+full.
+
+Live sources such as a microphone or network jitter buffer are already
+paced by their own clock.
+
+The queue size trades latency for tolerance of producer jitter. Set it per
+engine (`Config.BufferFrames`) or per stream (`StreamConfig.BufferFrames`).
+
+## Formats
+
+- Internally everything is interleaved float32 in [-1, 1].
+  `WriteInt16` converts 16-bit PCM for you.
+- A stream can be routed to an output with the same channel count, from mono
+  to any channel count, or from any channel count down to mono.
+- Sample rates must currently match exactly. Routing a 44.1 kHz stream to a
+  48 kHz output fails with `ErrFormatMismatch`. Resampling is planned.
+
+## Volume, mute and clicks
+
+`SetVolume` and `SetRouteVolume` take linear gain in [0, 4]. They multiply,
+and mute on either the stream or the route silences the route. Every change
+is ramped over the next render block (at most 256 frames), so you can call
+these from UI handlers without causing clicks. The mixed output is clamped
+to [-1, 1]. `DeviceStats.ClippedSamples` tells you if that is happening.
+
+## Device changes
+
+Call `Output.Close()` when a device goes away. Streams keep their request to
+play there. When you `AddOutput` again with the same `DeviceID`, routes come
+back with their volume and mute settings. Use a stable identifier for the ID
+(for example the OS endpoint ID), not an index.
+
+## Events and diagnostics
+
+```go
+events, stop := engine.Subscribe(64)
+defer stop()
+go func() {
+	for ev := range events {
+		log.Printf("%v stream=%d device=%q", ev.Kind, ev.Stream, ev.Device)
+	}
+}()
+```
+
+Events report topology changes (streams opened or closed, devices added or
+removed, routes changed). The engine never waits for a subscriber. If your
+channel is full, the event is dropped and counted in
+`Stats().EventsDropped`.
+
+`engine.Stats()` returns per-stream, per-route and per-device counters:
+frames written and rendered, overruns, underruns, queued frames and clipped
+samples. It is safe to poll from a UI or a metrics exporter.
+
+## Concurrency guarantees
+
+- Every method is safe to call from any goroutine.
+- `Write` and `Render` don't allocate and don't wait on control-plane calls
+  (`SetOutputs`, `AddOutput`, `Stats`, ...). `Render` is suitable for a
+  real-time callback.
+- Concurrent `Write` calls on one stream are serialized. Concurrent `Render`
+  calls on one output are serialized, but call it from one callback only.
+- `Write` copies your samples before returning, so you can reuse the buffer.
+  `Render` only writes into the slice you pass.
+
+## Shutdown
+
+`Stream.Close`, `Output.Close` and `Engine.Close` are idempotent. After
+`Engine.Close`:
+
+- `Write` and the control methods return `ErrClosed`.
+- `Render` fills buffers with silence, so a device callback that is still
+  running stays safe.
+- Event channels are closed.
+
+Stop your device before or after closing the engine, whichever is
+convenient.
+
+## Errors
+
+Errors wrap sentinel values. Test them with `errors.Is`:
+`ErrClosed`, `ErrInvalidConfig`, `ErrUnknownDevice`, `ErrDeviceExists`,
+`ErrNotRouted`, `ErrFormatMismatch`, `ErrBufferLength`.
+
+## Using Sona from other languages
+
+Not available yet. A C ABI (`go build -buildmode=c-shared`) is planned,
+which Swift, Kotlin/JNI, C++ and others can call. The pull-based `Render`
+model is designed to map directly onto a C callback signature.
+
+## API stability
+
+Sona is pre-1.0. The API may change between minor versions while the
+platform backends are being built, and changes will be listed in release
+notes.
