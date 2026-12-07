@@ -73,3 +73,21 @@ jobs:
       - run: go test -count=1 ./...
       - if: runner.os == 'Windows'
         run: go build -ldflags=-H=windowsgui -o sona.exe .
+
+  installer:
+    # Builds the MSI as a release would, and keeps it for a week so a
+    # change to the installer can be tried before a release.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: cmd/sona/go.sum
+      - run: sudo apt-get update && sudo apt-get install -y wixl
+      - run: make msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sona-msi
+          path: dist/*.msi
+          retention-days: 7

@@ -4,7 +4,7 @@ DEMO_OUT ?= $(CURDIR)/.demo
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 APP_LDFLAGS = -H=windowsgui -X main.version=$(VERSION)
 
-.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist app-resources logo extension extension-test
+.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist app-resources logo extension extension-test msi dist-exe
 
 ## check: everything CI should run
 check: fmt-check vet race cross app-test
@@ -56,7 +56,8 @@ app-test:
 # app-resources: the icon and version information linked into sona.exe
 # (cmd/sona/rsrc_windows_*.syso, generated, not committed)
 app-resources:
-	cd cmd/sona && $(GO) run ./internal/genres -version '$(VERSION)'
+	mkdir -p bin
+	cd cmd/sona && $(GO) run ./internal/genres -version '$(VERSION)' -ico ../../bin/sona.ico
 
 ## logo: redraw docs/logo.png from the logo's definition in cmd/sona/internal/logo
 logo:
@@ -73,14 +74,32 @@ extension:
 	rm -rf "$$dir" && mkdir -p "$$dir" && cp -r browser/chromium/. "$$dir"/ && \
 	printf 'Load unpacked from: %s\n' "$$(wslpath -w "$$dir")"
 
-## dist: build release executables for amd64 and arm64 into dist/, with checksums
-dist: app-resources
-	rm -rf dist && mkdir -p dist
-	cd cmd/sona && for arch in amd64 arm64; do \
+## dist: build release executables for amd64 and arm64 and the installer into dist/, with checksums
+dist:
+	rm -rf dist
+	$(MAKE) dist-exe
+	$(MAKE) msi
+	cd dist && sha256sum *.exe *.msi > SHA256SUMS
+
+ARCHES ?= amd64 arm64
+dist-exe: app-resources
+	mkdir -p dist
+	cd cmd/sona && for arch in $(ARCHES); do \
 		CGO_ENABLED=0 GOOS=windows GOARCH=$$arch $(GO) build -trimpath -ldflags='$(APP_LDFLAGS)' \
 			-o ../../dist/sona-$(VERSION)-windows-$$arch.exe . || exit 1; \
 	done
-	cd dist && sha256sum *.exe > SHA256SUMS
+
+# MSI_VERSION is VERSION as Windows Installer needs it: three numbers.
+# Builds that aren't exactly a release tag get 0.0.0, so that they never
+# look newer than, or the same as, a release.
+MSI_VERSION = $(or $(shell echo '$(VERSION)' | sed -n 's/^v\{0,1\}\([0-9]\{1,\}\.[0-9]\{1,\}\.[0-9]\{1,\}\)$$/\1/p'),0.0.0)
+
+## msi: build the per-user Windows installer (amd64) into dist/; needs wixl (msitools)
+msi: app-resources
+	@command -v wixl >/dev/null || { echo "msi: wixl not found; install msitools (apt install wixl)" >&2; exit 1; }
+	test -f dist/sona-$(VERSION)-windows-amd64.exe || $(MAKE) dist-exe ARCHES=amd64
+	wixl -a x64 -D Version=$(MSI_VERSION) -D Exe=dist/sona-$(VERSION)-windows-amd64.exe -D License=LICENSE -D Icon=bin/sona.ico \
+		-o dist/sona-$(VERSION)-windows-amd64.msi packaging/windows/sona.wxs
 
 ## winapptest: run the app's tests on the Windows host (from WSL)
 winapptest:

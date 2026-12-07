@@ -1,9 +1,9 @@
 name: release
 
 # Pushing a tag such as v0.1.0 runs every check, builds the Windows
-# executables and creates a draft GitHub release with them, its checksums
-# and the tag's CHANGELOG section. Publishing the draft stays a human
-# decision. See docs/RELEASING.md.
+# executables and installer, and creates a draft GitHub release with them,
+# their checksums and the tag's CHANGELOG section. Publishing the draft
+# stays a human decision. See docs/RELEASING.md.
 
 on:
   push:
@@ -26,6 +26,7 @@ jobs:
       - name: Check the changelog has a section for the tag
         run: scripts/release-notes.sh "$TAG" > "$RUNNER_TEMP/notes.md"
       - run: make check
+      - run: sudo apt-get update && sudo apt-get install -y wixl
       - run: make dist VERSION="$TAG"
       - name: Create a draft release
         env:

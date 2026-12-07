@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Windows Installer package for Sona, built with wixl (msitools); see
+  docs/RELEASING.md. It installs for the current user only, without an
+  administrator prompt, into %LOCALAPPDATA%\Programs\Sona, like Sona's
+  settings, start at sign-in and browser registration, which are per user
+  too.
+
+  Variables, from the Makefile: Version (numeric, 1.2.3), Exe (path of the
+  sona.exe to package), License (path of LICENSE), Icon (path of the .ico
+  shown in Windows' list of installed apps).
+
+  The UpgradeCode never changes: it is how a newer package recognises and
+  replaces an older one. Component GUIDs never change either.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Sona" Manufacturer="Sona" Language="1033"
+           Version="$(var.Version)" UpgradeCode="05771D61-64AA-489F-8C10-201ED7B12F3B">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             Description="Sona $(var.Version) installer" Comments="Routes each application's audio to the devices you choose"/>
+    <MediaTemplate EmbedCab="yes"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Sona is already installed."/>
+
+    <Icon Id="SonaIcon" SourceFile="$(var.Icon)"/>
+    <Property Id="ARPPRODUCTICON" Value="SonaIcon"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/lupppig/sona"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="Sona"/>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+
+    <!-- Per-user components use a registry value as their key path, and
+         remove the folder they create on uninstall. Programs is shared
+         with other apps and stays. -->
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="App" Guid="B0827C0B-7DFD-4F56-840E-56B92A008091">
+        <File Id="SonaExe" Name="sona.exe" Source="$(var.Exe)"/>
+        <File Id="License" Name="LICENSE.txt" Source="$(var.License)"/>
+        <RegistryValue Root="HKCU" Key="Software\Sona\Installer" Name="App" Type="integer" Value="1" KeyPath="yes"/>
+        <RemoveFolder Id="RemoveInstallDir" On="uninstall"/>
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="StartMenu" Guid="DCD3E50F-DFB7-45E9-A9AA-2D05FA323484">
+        <Shortcut Id="SonaShortcut" Name="Sona" Description="Route each app's audio to the devices you choose"
+                  Target="[INSTALLDIR]sona.exe" WorkingDirectory="INSTALLDIR"/>
+        <RegistryValue Root="HKCU" Key="Software\Sona\Installer" Name="StartMenu" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Sona" Title="Sona" Level="1">
+      <ComponentRef Id="App"/>
+      <ComponentRef Id="StartMenu"/>
+    </Feature>
+
+    <!-- On a real uninstall (not an upgrade), sona.exe removes what it
+         registered itself: start at sign-in and the browser extension's
+         host. Settings and the log stay, as they do for most apps. -->
+    <CustomAction Id="Unregister" FileKey="SonaExe" ExeCommand="-unregister" Execute="immediate" Return="ignore"/>
+    <!-- Open Sona after an interactive install or upgrade. -->
+    <CustomAction Id="Launch" FileKey="SonaExe" ExeCommand="" Execute="immediate" Return="asyncNoWait"/>
+    <InstallExecuteSequence>
+      <Custom Action="Unregister" Before="RemoveFiles">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="Launch" After="InstallFinalize">NOT REMOVE AND UILevel &gt; 3</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>
