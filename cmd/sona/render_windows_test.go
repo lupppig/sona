@@ -45,7 +45,7 @@ func TestRenderPages(t *testing.T) {
 	s.BrowserSupported, s.BrowserIntegration = true, true
 	s.LogPath, s.ConfigPath = `C:\Users\you\AppData\Local\Sona\sona.log`, `C:\Users\you\AppData\Roaming\Sona\config.json`
 
-	const w, h = 1000, 680
+	const w, h = 1180, 740
 	win, err := headless.NewWindow(w, h)
 	if err != nil {
 		t.Fatal(err)

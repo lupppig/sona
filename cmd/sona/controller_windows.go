@@ -3,9 +3,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"slices"
 	"sort"
 	"strings"
@@ -428,6 +430,19 @@ func (c *controller) SetStartWithWindows(on bool) {
 			c.fail("Couldn't change the startup setting", err)
 		}
 	})
+}
+
+// OpenLogFolder shows the log in File Explorer, selected.
+func (c *controller) OpenLogFolder() {
+	if c.logPath == "" {
+		c.fail("Sona isn't writing a log", errors.New("its folder couldn't be created"))
+		return
+	}
+	// Explorer reports failure through its exit code even when it opened
+	// the window, so only a failure to start it is an error.
+	if err := exec.Command("explorer.exe", "/select,", c.logPath).Start(); err != nil {
+		c.fail("Couldn't open File Explorer", err)
+	}
 }
 
 func (c *controller) ResetRoutes() {

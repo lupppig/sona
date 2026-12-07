@@ -54,6 +54,7 @@ func (f *fakeActions) SetTheme(string)            { f.calls = append(f.calls, ca
 func (f *fakeActions) SetStartWithWindows(bool)   { f.calls = append(f.calls, call{name: "startup"}) }
 func (f *fakeActions) ResetRoutes()               { f.calls = append(f.calls, call{name: "reset"}) }
 func (f *fakeActions) DismissNotice()             { f.calls = append(f.calls, call{name: "dismiss"}) }
+func (f *fakeActions) OpenLogFolder()             { f.calls = append(f.calls, call{name: "logs"}) }
 
 type harness struct {
 	t      *testing.T
@@ -84,7 +85,7 @@ func (h *harness) frame() {
 	h.router.Frame(gtx.Ops)
 }
 
-// find returns the bounds of the clickable control whose label or
+// find returns the bounds of the smallest clickable control whose label or
 // description contains text.
 func (h *harness) find(text string) image.Rectangle {
 	h.t.Helper()
@@ -107,7 +108,10 @@ func (h *harness) find(text string) image.Rectangle {
 	if len(found) == 0 {
 		h.t.Fatalf("no clickable control labelled %q", text)
 	}
-	return found[0]
+	// Scrolling areas also take clicks; the control is the smallest area
+	// that matches.
+	area := func(r image.Rectangle) int { return r.Dx() * r.Dy() }
+	return slices.MinFunc(found, func(a, b image.Rectangle) int { return area(a) - area(b) })
 }
 
 func (h *harness) has(text string) bool {
@@ -156,25 +160,39 @@ func testSnapshot() snapshot {
 
 func TestClickingDevicesBuildsRoute(t *testing.T) {
 	h := newHarness(t, testSnapshot())
-	h.click("Headphones")
+	h.click("Play Spotify on Headphones")
 	if c := h.lastCall(); c.name != "route" || c.app != `C:\Apps\Spotify.exe` || !slices.Equal(c.route, []string{"{hp}"}) {
-		t.Fatalf("clicking Headphones requested %+v", c)
+		t.Fatalf("patching Headphones requested %+v", c)
 	}
 
-	// The controller reports the route back; adding a second device makes
-	// it a copy, and "Windows default" clears the route.
+	// The controller reports the route back; patching a second device
+	// makes it a copy.
 	h.snap.Apps[0].Route = []string{"{hp}"}
 	h.frame()
 	if !h.has("MAIN") {
 		t.Error("the main device is not marked")
 	}
-	h.click("Speakers")
+	h.click("Play Spotify on Speakers")
 	if c := h.lastCall(); !slices.Equal(c.route, []string{"{hp}", "{spk}"}) {
-		t.Fatalf("adding Speakers requested %+v", c)
+		t.Fatalf("patching Speakers requested %+v", c)
 	}
-	h.click("Windows default")
+	h.snap.Apps[0].Route = []string{"{hp}", "{spk}"}
+	h.frame()
+	if !h.has("COPY") {
+		t.Error("the copy is not marked")
+	}
+
+	// Unpatching the main device promotes the copy; unpatching the last
+	// returns the app to the Windows default.
+	h.click("Stop playing Spotify on Headphones")
+	if c := h.lastCall(); !slices.Equal(c.route, []string{"{spk}"}) {
+		t.Fatalf("unpatching Headphones requested %+v", c)
+	}
+	h.snap.Apps[0].Route = []string{"{spk}"}
+	h.frame()
+	h.click("Stop playing Spotify on Speakers")
 	if c := h.lastCall(); c.name != "route" || len(c.route) != 0 {
-		t.Fatalf("Windows default requested %+v", c)
+		t.Fatalf("unpatching the last device requested %+v", c)
 	}
 }
 
@@ -194,7 +212,7 @@ func TestMuteButton(t *testing.T) {
 
 func TestNavigation(t *testing.T) {
 	h := newHarness(t, testSnapshot())
-	h.click("Devices")
+	h.click("Outputs")
 	if !h.has("48 kHz · stereo") {
 		t.Error("Devices page does not show device formats")
 	}
@@ -261,13 +279,13 @@ func TestBrowserTabs(t *testing.T) {
 	if h.has("Mute Brave") {
 		t.Error("a browser known only through its extension shows app controls")
 	}
-	h.click("Headphones")
+	h.click("Play tab Lofi radio on Headphones")
 	if c := h.lastCall(); c.name != "tab-route" || c.tab != 7 || !slices.Equal(c.route, []string{"Speakers", "Headphones"}) {
 		t.Fatalf("adding Headphones requested %+v", c)
 	}
-	h.click("Browser default")
+	h.click("Stop playing tab Lofi radio on Speakers")
 	if c := h.lastCall(); c.name != "tab-route" || len(c.route) != 0 {
-		t.Fatalf("Browser default requested %+v", c)
+		t.Fatalf("unpatching the tab's only device requested %+v", c)
 	}
 	h.click("Mute tab Lofi radio")
 	if c := h.lastCall(); c.name != "tab-mute" || !c.muted || c.tab != 7 {

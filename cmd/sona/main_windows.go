@@ -34,7 +34,7 @@ func main() {
 	cfgDir, _ := os.UserConfigDir()
 	cfgPath := flag.String("config", filepath.Join(cfgDir, "Sona", "config.json"), "settings `file`")
 	background := flag.Bool("background", false, "start minimized, as when started at sign-in")
-	startPage := flag.String("page", "apps", "page to open: apps, devices or settings")
+	startPage := flag.String("page", "apps", "page to open: apps, outputs or settings")
 	unregisterFlag := flag.Bool("unregister", false, "remove Sona's start at sign-in and browser registrations, then exit (the installer runs this on uninstall)")
 	flag.Parse()
 
@@ -86,7 +86,7 @@ func main() {
 
 func run(ctl *controller, background bool, startPage string) error {
 	w := new(app.Window)
-	opts := []app.Option{app.Title("Sona"), app.Size(unit.Dp(1000), unit.Dp(680)), app.MinSize(unit.Dp(760), unit.Dp(480))}
+	opts := []app.Option{app.Title("Sona"), app.Size(unit.Dp(1180), unit.Dp(740)), app.MinSize(unit.Dp(900), unit.Dp(520))}
 	if background {
 		opts = append(opts, app.Minimized.Option())
 	}
@@ -94,10 +94,8 @@ func run(ctl *controller, background bool, startPage string) error {
 	ctl.invalidate = w.Invalidate
 
 	u := newUI(material.NewTheme(), ctl)
-	for i, name := range pageNames {
-		if name == capitalize(startPage) {
-			u.page = page(i)
-		}
+	if p, ok := pageByName(startPage); ok {
+		u.page = p
 	}
 	var (
 		ops      op.Ops
@@ -155,13 +153,6 @@ func openLog() (*slog.Logger, string) {
 	log := slog.New(slog.NewTextHandler(f, nil))
 	log.Info("Sona started", "version", version, "pid", os.Getpid())
 	return log, path
-}
-
-func capitalize(s string) string {
-	if s == "" {
-		return s
-	}
-	return fmt.Sprintf("%c%s", s[0]&^0x20, s[1:])
 }
 
 func btoi(b bool) int {

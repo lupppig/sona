@@ -108,6 +108,8 @@ type actions interface {
 	SetTheme(theme string)
 	SetStartWithWindows(on bool)
 	ResetRoutes()
+	// OpenLogFolder shows the log file in File Explorer.
+	OpenLogFolder()
 	DismissNotice()
 }
 
