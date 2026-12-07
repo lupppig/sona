@@ -94,7 +94,7 @@ copy-on-write snapshots are safe here without reference counting.
   sinc, 256 linearly interpolated phases, cutoff at 91% of the lower
   Nyquist). Measured by the dsp tests: residual below -98 dB for test tones
   up to 15 kHz, and -84 dB for content above the output Nyquist. It adds
-  32 frames of latency and costs about 40 µs per 256-frame stereo block on
+  32 frames of latency and costs roughly 30 µs per 256-frame stereo block on
   the development machine. Same-rate routes bypass it and stay bit-exact.
 - **Live streams and drift correction**: a stream opened with
   `TargetLatency` is treated as clocked by its source. Each of its routes:

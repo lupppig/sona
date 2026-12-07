@@ -138,16 +138,19 @@ func (r *Resampler) Process(dst []float32, frames int) int {
 		switch ch {
 		case 1:
 			var acc float32
-			for t, x := range in[:w] {
-				acc += x * (c0[t] + frac*(c1[t]-c0[t]))
+			c1, in := c1[:len(c0)], in[:len(c0)]
+			for t, c := range c0 {
+				acc += in[t] * (c + frac*(c1[t]-c))
 			}
 			out[0] = acc
 		case 2:
 			var l, rr float32
-			for t := 0; t < w; t++ {
-				c := c0[t] + frac*(c1[t]-c0[t])
-				l += in[2*t] * c
-				rr += in[2*t+1] * c
+			c1 := c1[:len(c0)] // equal lengths let the compiler drop bounds checks
+			for t, c := range c0 {
+				c += frac * (c1[t] - c)
+				x := in[2*t : 2*t+2 : 2*t+2]
+				l += x[0] * c
+				rr += x[1] * c
 			}
 			out[0], out[1] = l, rr
 		default:
