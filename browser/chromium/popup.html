@@ -8,10 +8,14 @@
      which it grants with microphone access. Sona never records the microphone.</p>
   <button id="grant">Allow device access</button>
 </div>
+<div class="section" id="remembered" hidden>
+  <p class="muted" id="remembered-text"></p>
+  <button id="apply">Play there again</button>
+</div>
 <div id="devices"></div>
 <div class="section" id="controls" hidden>
   <div class="row">
-    <input type="checkbox" id="mute" title="Mute">
+    <label class="row"><input type="checkbox" id="mute"> Mute</label>
     <input type="range" id="volume" min="0" max="100" aria-label="Volume">
   </div>
   <p class="diag" id="diag"></p>
@@ -21,4 +25,5 @@
   <div id="other-list"></div>
 </div>
 <p class="error" id="error"></p>
+<p class="muted small" id="sona"></p>
 <script type="module" src="popup.js"></script>

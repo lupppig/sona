@@ -14,19 +14,20 @@
 
 ## Common tasks
 
-| Command           | What it does                                                                    |
-| ----------------- | ------------------------------------------------------------------------------- |
-| `make check`      | gofmt check, `go vet`, tests with `-race`, cross-compile all targets, app tests |
-| `make test`       | tests without the race detector                                                 |
-| `make bench`      | benchmarks with allocation counts                                               |
-| `make example`    | renders the offline-mix demo into `.demo/`                                      |
-| `make app`        | builds the desktop app into `bin/sona.exe`                                      |
-| `make app-test`   | vets the app for Windows and runs its UI tests                                  |
-| `make wintest`    | engine hardware tests on the Windows host (from WSL)                            |
-| `make winapptest` | app tests on the Windows host (from WSL)                                        |
-| `make dist`       | release executables for amd64 and arm64, with checksums, into `dist/`           |
-| `make logo`       | redraws `docs/logo.png` from the logo's definition                              |
-| `make extension`  | copies the browser extension to a Windows folder to load unpacked (from WSL)    |
+| Command               | What it does                                                                    |
+| --------------------- | ------------------------------------------------------------------------------- |
+| `make check`          | gofmt check, `go vet`, tests with `-race`, cross-compile all targets, app tests |
+| `make test`           | tests without the race detector                                                 |
+| `make bench`          | benchmarks with allocation counts                                               |
+| `make example`        | renders the offline-mix demo into `.demo/`                                      |
+| `make app`            | builds the desktop app into `bin/sona.exe`                                      |
+| `make app-test`       | vets the app for Windows and runs its UI tests                                  |
+| `make wintest`        | engine hardware tests on the Windows host (from WSL)                            |
+| `make winapptest`     | app tests on the Windows host (from WSL)                                        |
+| `make dist`           | release executables for amd64 and arm64, with checksums, into `dist/`           |
+| `make logo`           | redraws `docs/logo.png` from the logo's definition                              |
+| `make extension-test` | syntax-checks the extension and runs its tests (Node 22+)                       |
+| `make extension`      | copies the browser extension to a Windows folder to load unpacked (from WSL)    |
 
 Run `make check` before pushing. Releases are described in
 [docs/RELEASING.md](docs/RELEASING.md).
@@ -44,7 +45,7 @@ platform/wasapi      Windows backend via WASAPI (pure Go COM): output devices,
 cmd/sona             the desktop app (own module, Gio): UI, controller, settings
 cmd/sona/internal    the logo, drawn in code, and the Windows icon and version
                      resource generator that make app runs (genres, winres)
-browser/chromium     per-tab routing extension (spike; see its README)
+browser/chromium     browser extension for routing tabs (JavaScript; see its README)
 scripts/             development helpers (wintest.sh, release-notes.sh)
 examples/offline-mix hardware-free walkthrough rendering to WAV files
 examples/winroute    Windows CLI: list apps and devices, move or capture an app

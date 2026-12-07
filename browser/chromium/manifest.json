@@ -1,11 +1,18 @@
 {
   "manifest_version": 3,
-  "name": "Sona tab routing (spike)",
-  "description": "Plays a browser tab on the output devices you choose. Experimental.",
-  "version": "0.0.1",
+  "name": "Sona",
+  "description": "Plays each browser tab on the output devices you choose, and lets the Sona app control them.",
+  "version": "0.1.0",
   "minimum_chrome_version": "116",
-  "permissions": ["activeTab", "tabCapture", "offscreen"],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3lV6Q3yOkNuo2tfuLn7IskWir+Ykmu+FikJ6H0YfMmtg1HyurDbCXJ4EcsAaIlMFQXALh0Sfm0l/szlT55h3GK0VA86M9oRHTUyd5Q1l57OduNAAWeq3GrEB604oCx3RsJ23tB2HkZUFl92xTqojq4/CEBFkYMGcRnf0oHuK6CDv03yZZmtj1wzUHOGmFPVmpD+VlWV6YXoCjsC0wqEK3WEjhbUqfG+3cLbQvtMPMyefIjnwGOib/gKW3LJIxpACiY/sIsDfR8dVOTSLZ28X+KxHBczNdn2Ik4Pq25AqsT61a4wvNr382yyqBOUjFfkXf2c/eXtmXGdT8rbnFvFwgwIDAQAB",
+  "permissions": ["activeTab", "tabCapture", "offscreen", "storage", "nativeMessaging"],
   "background": { "service_worker": "service-worker.js", "type": "module" },
-  "action": { "default_popup": "popup.html", "default_title": "Route this tab with Sona" },
+  "action": { "default_popup": "popup.html", "default_title": "Play this tab on…" },
+  "commands": {
+    "route-tab": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "Play this tab where it played last time"
+    }
+  },
   "icons": { "128": "icon.png" }
 }

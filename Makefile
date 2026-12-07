@@ -4,7 +4,7 @@ DEMO_OUT ?= $(CURDIR)/.demo
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 APP_LDFLAGS = -H=windowsgui -X main.version=$(VERSION)
 
-.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist app-resources logo extension
+.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist app-resources logo extension extension-test
 
 ## check: everything CI should run
 check: fmt-check vet race cross app-test
@@ -62,6 +62,10 @@ app-resources:
 logo:
 	cd cmd/sona && $(GO) run ./internal/genres -version '$(VERSION)' -png ../../docs/logo.png
 	cp docs/logo.png browser/chromium/icon.png
+
+## extension-test: syntax-check the browser extension and run its tests (needs Node 22+)
+extension-test:
+	cd browser/chromium && for f in *.js lib/*.js; do node --check "$$f" || exit 1; done && node --test lib/*.test.js
 
 ## extension: copy the browser extension to a Windows folder to load unpacked (from WSL)
 extension:

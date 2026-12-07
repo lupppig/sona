@@ -41,6 +41,15 @@ jobs:
           cache: false
       - run: make fmt-check cross
 
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: make extension-test
+
   app:
     # The desktop app is its own module (cmd/sona) and needs Go 1.24 for its
     # UI toolkit. Its UI tests use synthetic input and need no window, so

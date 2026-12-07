@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Not published to npm. Marks the extension's scripts as ES modules for its tests: node --test lib/*.test.js"
+}
