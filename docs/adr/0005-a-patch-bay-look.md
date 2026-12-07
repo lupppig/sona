@@ -37,8 +37,8 @@ The details are in [DESIGN.md](../DESIGN.md).
 
 - The grid shows every route at a glance, and patching a copy is one
   click in the right column. With many devices the columns narrow to 100
-  dp; beyond what fits, the grid is clipped. A horizontally scrolling grid
-  can come when someone has that many outputs.
+  dp; beyond what fits, the grid scrolls sideways, header and rows
+  together, with a scrollbar under it and Shift+wheel.
 - Browser tabs' levels come from the extension, which measures each
   routed tab and reports its peak 20 times a second while it plays. With
   an older extension, tab rows leave the meter out rather than show a

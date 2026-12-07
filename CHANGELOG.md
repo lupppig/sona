@@ -18,7 +18,8 @@ First release. Windows only.
 - Lists the applications playing audio, with volume and mute for each.
 - Routes an application to one or more output devices by patching it in
   the grid. The first device plays the application itself; further
-  devices play copies.
+  devices play copies. With more devices than fit, the grid scrolls
+  sideways.
 - Remembers routes and reapplies them when an application or Sona
   restarts.
 - Shows output devices, whether they are connected, what plays on them and

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gioui.org/font"
+	"gioui.org/gesture"
 	"gioui.org/layout"
 	"gioui.org/op/paint"
 	"gioui.org/text"
@@ -60,8 +61,13 @@ type ui struct {
 	nav     [len(pageNames)]widget.Clickable
 	dismiss widget.Clickable
 	list    widget.List
-	logo    paint.ImageOp
-	logoPx  int
+	// The routing grid's horizontal scroll, when its columns don't fit:
+	// the offset in pixels, the scrollbar and Shift+wheel.
+	gridX      int
+	gridBar    widget.Scrollbar
+	gridScroll gesture.Scroll
+	logo       paint.ImageOp
+	logoPx     int
 
 	rows   map[string]*rowState // by app key or tab key
 	icons  map[string]cachedIcon

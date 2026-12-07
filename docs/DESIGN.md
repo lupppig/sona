@@ -68,7 +68,8 @@ every machine:
 - Pages start with a 26 sp title, a one-line description and a rule.
 - The **Apps** grid: a source column (at least 220 dp), a level and
   volume column (190 dp), and one column per device (100–132 dp, sharing
-  the rest). Device names drop Windows' generic part ("Speakers (Logi USB
+  the rest). When the columns don't fit at their narrowest, the grid
+  scrolls sideways, header and rows together. Device names drop Windows' generic part ("Speakers (Logi USB
   Headset)" → "Logi USB Headset"); the jacks' descriptions keep the full
   name. Browser tabs hang under their browser on a cable-like branch.
 - **Outputs**: strips of at least 230 dp, as many per row as fit, each

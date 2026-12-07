@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"slices"
 	"strings"
@@ -405,5 +406,34 @@ func TestTabLevels(t *testing.T) {
 	h.frame()
 	if got := h.ui.tabLevel(tabKey(1, 7)); got != 1 {
 		t.Errorf("tab level at full scale = %g, want 1", got)
+	}
+}
+
+// TestGridScrollsSideways checks that device columns that don't fit the
+// window can be scrolled to, with Shift+wheel, and used.
+func TestGridScrollsSideways(t *testing.T) {
+	s := testSnapshot()
+	for i := range 8 {
+		id := fmt.Sprintf("{d%d}", i)
+		s.Devices = append(s.Devices, deviceView{ID: id, Name: fmt.Sprintf("Output %d", i), Connected: true})
+	}
+	h := newHarness(t, s)
+	const last = "Play Spotify on Output 7"
+	if b := h.find(last); b.Min.X < 1000 {
+		t.Fatalf("the last column is at %v, inside the window, before scrolling", b)
+	}
+	b := h.find("Play Spotify on Speakers")
+	h.router.Queue(pointer.Event{
+		Kind: pointer.Scroll, Source: pointer.Mouse, Modifiers: key.ModShift,
+		Position: f32.Pt(float32(b.Min.X), float32(b.Min.Y)), Scroll: f32.Pt(5000, 0),
+	})
+	h.frame()
+	h.frame()
+	if b := h.find(last); b.Max.X > 1000 {
+		t.Fatalf("the last column is at %v after scrolling to the end", b)
+	}
+	h.click(last)
+	if c := h.lastCall(); c.name != "route" || !slices.Equal(c.route, []string{"{d7}"}) {
+		t.Fatalf("patching the last column requested %+v", c)
 	}
 }

@@ -8,11 +8,15 @@ import (
 	"strings"
 
 	"gioui.org/font"
+	"gioui.org/gesture"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
+	"gioui.org/widget/material"
 )
 
 // The Apps page is a patch bay: one row per application (and per routed
@@ -115,11 +119,70 @@ func (u *ui) appsPage(gtx C, s snapshot) D {
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(header),
-		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Top: 18}.Layout(gtx, func(gtx C) D { return u.gridHeader(gtx, s, cols) })
-		}),
 		layout.Flexed(1, func(gtx C) D {
-			return u.scroll(gtx, len(rows), func(gtx C, i int) D { return rows[i](gtx) })
+			return u.grid(gtx, cols, len(s.Devices),
+				func(gtx C) D {
+					return layout.Inset{Top: 18}.Layout(gtx, func(gtx C) D { return u.gridHeader(gtx, s, cols) })
+				},
+				len(rows), func(gtx C, i int) D { return rows[i](gtx) })
+		}),
+	)
+}
+
+// grid lays out the routing grid's header and rows. When the columns
+// don't fit the width, the grid scrolls sideways, header and rows
+// together, with a scrollbar below it and Shift+wheel.
+func (u *ui) grid(gtx C, cols gridColumns, devices int, header layout.Widget, n int, row layout.ListElement) D {
+	view := gtx.Constraints.Max.X
+	width := cols.source + cols.level + cols.device*devices
+	overflow := max(0, width-view)
+	if overflow > 0 {
+		u.gridX += u.gridScroll.Update(gtx.Metric, gtx.Source, gtx.Now, gesture.Horizontal,
+			pointer.ScrollRange{Min: -u.gridX, Max: overflow - u.gridX}, pointer.ScrollRange{})
+		start := float32(u.gridX) / float32(width)
+		u.gridBar.Update(gtx, layout.Horizontal, start, start+float32(view)/float32(width))
+		u.gridX += int(math.Round(float64(u.gridBar.ScrollDistance()) * float64(width)))
+	}
+	u.gridX = max(0, min(overflow, u.gridX))
+	shift := func(w layout.Widget) layout.Widget {
+		if overflow == 0 {
+			return w
+		}
+		return func(gtx C) D {
+			gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
+			m := op.Record(gtx.Ops)
+			d := w(gtx)
+			call := m.Stop()
+			defer clip.Rect{Max: image.Pt(view, d.Size.Y)}.Push(gtx.Ops).Pop()
+			off := op.Offset(image.Pt(-u.gridX, 0)).Push(gtx.Ops)
+			call.Add(gtx.Ops)
+			off.Pop()
+			return D{Size: image.Pt(view, d.Size.Y), Baseline: d.Baseline}
+		}
+	}
+	// Shift+wheel anywhere on the grid scrolls it sideways; the rows'
+	// controls and the vertical list sit inside this area and keep their
+	// own input.
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	if overflow > 0 {
+		u.gridScroll.Add(gtx.Ops)
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(shift(header)),
+		layout.Flexed(1, func(gtx C) D {
+			return u.scroll(gtx, n, func(gtx C, i int) D { return shift(func(gtx C) D { return row(gtx, i) })(gtx) })
+		}),
+		layout.Rigid(func(gtx C) D {
+			if overflow == 0 {
+				return D{}
+			}
+			bar := material.Scrollbar(u.th.Theme, &u.gridBar)
+			bar.Track.Color = u.th.p.Line
+			bar.Indicator.Color = u.th.p.Socket
+			bar.Indicator.HoverColor = u.th.p.Muted
+			bar.Indicator.CornerRadius = 0
+			start := float32(u.gridX) / float32(width)
+			return bar.Layout(gtx, layout.Horizontal, start, start+float32(view)/float32(width))
 		}),
 	)
 }
