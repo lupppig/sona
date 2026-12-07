@@ -34,16 +34,17 @@ Early development (Stage 5 of 5: hardening). What works today:
   loopback) into a stream that can be routed like any other, for example
   to several devices at once. `examples/winroute` does all three from the
   command line.
-- A desktop app for Windows (`make app` builds `bin/sona.exe`). It lists
-  the applications playing audio, with volume, mute and a choice of
-  devices for each: the first device plays the app itself, any further
-  ones play copies. Routes are remembered. It also shows the output
-  devices and has light and dark themes and an option to start at
-  sign-in.
+- A desktop app for Windows, with a per-user installer (`make app`
+  builds `bin/sona.exe`). It shows the applications playing audio as a
+  routing grid, with their icons, live levels, volume and mute: the first
+  device an app is patched into plays the app itself, any further ones
+  play copies. Routes are remembered. It also shows the output devices
+  with their levels, and has light and dark themes and an option to
+  start at sign-in.
 - Routing single browser tabs, with a browser extension for Brave, Chrome
   and Edge (`browser/chromium`). Browsers play all tabs as one app, so the
-  extension separates them; the app shows and controls routed tabs. Not
-  yet tried in a browser.
+  extension separates them; the app shows and controls routed tabs.
+  Verified in Brave.
 
 What does not exist yet: other operating systems, a system tray icon,
 and screen-reader support in the app. Moving applications relies on an

@@ -8,6 +8,8 @@ the public API may change between minor versions.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-07
+
 First release. Windows only.
 
 ### Desktop app
@@ -71,10 +73,11 @@ First release. Windows only.
   amd64 only; arm64 builds but is untested, and setting an application's
   volume is not supported there.
 - Routing a browser tab needs the extension, loaded unpacked for now, and
-  one click on the tab per browser session. The extension hasn't been
-  run in a browser by its developers yet.
+  one click on the tab per browser session. It has been verified in
+  Brave; Chrome and Edge are untested.
 - The app is not readable by screen readers and has no tray icon.
 - Copies stop when Sona exits; moves persist in Windows.
 - Release executables are not code-signed.
 
-[Unreleased]: https://github.com/lupppig/sona/commits/main
+[Unreleased]: https://github.com/lupppig/sona/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/lupppig/sona/releases/tag/v0.1.0
