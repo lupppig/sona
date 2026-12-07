@@ -329,6 +329,23 @@ leaves moves in place, because they are the user's settings. The desktop
 app saves the routes and passes them back to `NewRouter` on the next
 start.
 
+### Levels
+
+`wasapi.Meters` reads peak levels through the documented
+`IAudioMeterInformation`: per output device (`IMMDevice::Activate`) and per
+session (`QueryInterface` on its `IAudioSessionControl`). `Levels.App`
+is the highest peak of an executable's sessions, keyed like `App`. It is
+built to be polled at display rate:
+
+- **Cached meters.** `Read` only calls `GetPeakValue` on meters it holds
+  (well under a millisecond for a few devices and sessions). It
+  re-enumerates devices and sessions every second
+  (`MeterRescanInterval`), or on the next `Read` after a meter fails, so
+  new applications get a level within a second.
+- **One COM thread.** A `Meters` owns a goroutine locked to an OS thread in
+  the MTA for its whole life. The thread keeps the meters valid and makes
+  every call, so callers such as a UI goroutine never touch COM.
+
 ### The desktop app
 
 `cmd/sona` is a separate module built with Gio ([ADR 0003](adr/0003-desktop-app-with-gio-in-its-own-module.md)).

@@ -41,7 +41,7 @@ internal/dsp         allocation-free mixing, gain ramps, clamping, resampling
 internal/clock       drift controller for queues between clock domains
 platform/wasapi      Windows backend via WASAPI (pure Go COM): output devices,
                      device events, session discovery, process capture,
-                     app volume and mute, the application Router
+                     app volume and mute, peak meters, the application Router
 cmd/sona             the desktop app (own module, Gio): UI, controller, settings
 cmd/sona/internal    the logo, drawn in code, and the Windows icon and version
                      resource generator that make app runs (genres, winres)

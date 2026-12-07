@@ -44,6 +44,7 @@ any operating-system audio integration exists.
 | Capture another app's audio         | Supported¹ ³ (WASAPI process loopback) | Not yet implemented (Core Audio process taps, 14.2+, user permission) | Not yet implemented (AudioPlaybackCapture; needs MediaProjection consent, and apps can opt out) | Unsupported                           |
 | Move another app's output to a different device | Supported¹ ⁴ (undocumented interface) | Not yet implemented | Unsupported                                      | Unsupported                           |
 | Another app's volume and mute       | Supported¹ ⁵ (amd64 only for volume) | Not yet implemented              | Unsupported                                      | Unsupported                           |
+| Peak levels of devices and apps     | Supported¹ (`Meters`)           | Not yet implemented                    | Not yet implemented                              | Unsupported                           |
 | Route an app to several devices, following restarts | Supported¹ ⁶ (`Router`) | Not yet implemented                  | Not yet implemented                              | Unsupported                           |
 | Route individual browser tabs       | Implemented, not verified⁸ (Chromium extension) | Not yet implemented | Unsupported                               | Unsupported                           |
 | Desktop app                         | Partially supported⁷            | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
@@ -68,6 +69,9 @@ hardware tests in `platform/wasapi` check the following:
 - **Capture:** capturing that process delivers its tone at the level it
   played (0.0999 for 0.1). The capture ends with `ErrProcessExited` when
   the process is killed.
+- **Levels:** a process that starts playing after `Meters` was created
+  gets a level within a second, its session's peak reads its tone's
+  amplitude (0.1000 for 0.1), and it reads 0 once the process exits.
 
 Not yet tested: arm64, Bluetooth devices, exclusive mode (not implemented),
 and behaviour under heavy system load.

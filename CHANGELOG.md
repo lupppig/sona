@@ -54,6 +54,8 @@ First release. Windows only.
   application's audio with process loopback.
 - `Router` combines moving and capturing into one route per application
   and follows applications across restarts.
+- `Meters` reads peak levels of output devices and applications, cheaply
+  enough to poll at display rate.
 
 ### Known limitations
 
