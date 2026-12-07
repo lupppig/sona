@@ -30,6 +30,7 @@ platform/wasapi      Windows backend via WASAPI (pure Go COM): output devices,
                      device events, session discovery, process capture
 scripts/             development helpers (wintest.sh)
 examples/offline-mix hardware-free walkthrough rendering to WAV files
+examples/winroute    Windows CLI: list apps and devices, move or capture an app
 docs/                design notes, platform status, SDK guide, ADRs
 ```
 
