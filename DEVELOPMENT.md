@@ -28,6 +28,7 @@
 | `make logo`           | redraws `docs/logo.png` from the logo's definition                              |
 | `make extension-test` | syntax-checks the extension and runs its tests (Node 22+)                       |
 | `make extension`      | copies the browser extension to a Windows folder to load unpacked (from WSL)    |
+| `make dev-install`    | builds the app, replaces and restarts the dev copy, copies the extension (WSL)  |
 
 The app's visual design, its palette, type and components, is described
 in [docs/DESIGN.md](docs/DESIGN.md).

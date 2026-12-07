@@ -4,7 +4,7 @@ DEMO_OUT ?= $(CURDIR)/.demo
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 APP_LDFLAGS = -H=windowsgui -X main.version=$(VERSION)
 
-.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist app-resources logo extension extension-test msi dist-exe
+.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist app-resources logo extension extension-test msi dist-exe dev-install
 
 ## check: everything CI should run
 check: fmt-check vet race cross app-test
@@ -73,6 +73,10 @@ extension:
 	@dir=$$(wslpath "$$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')")/sona-dev/extension; \
 	rm -rf "$$dir" && mkdir -p "$$dir" && cp -r browser/chromium/. "$$dir"/ && \
 	printf 'Load unpacked from: %s\n' "$$(wslpath -w "$$dir")"
+
+## dev-install: build the app, replace and restart the copy in %LOCALAPPDATA%\sona-dev, and copy the extension (from WSL)
+dev-install: app
+	scripts/dev-install.sh
 
 ## dist: build release executables for amd64 and arm64 and the installer into dist/, with checksums
 dist:
