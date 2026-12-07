@@ -22,6 +22,15 @@ First release. Windows only.
 - Light and dark themes, following Windows by default, and an option to
   start at sign-in.
 - An icon, and version information that names the app "Sona" in Windows.
+- Shows browser tabs routed with Sona's browser extension under their
+  browser, with their own devices, volume and mute (Settings > Browser
+  tabs).
+
+### Browser extension (`browser/chromium`)
+
+- Routes a browser tab to one or more output devices, with volume and
+  mute, in Brave, Chrome and Edge. Routes are remembered per site and
+  applied again from the popup or with Alt+Shift+S.
 
 ### Engine
 
@@ -51,8 +60,9 @@ First release. Windows only.
 - Windows 10 build 20348 or later, or Windows 11. Verified on Windows 11
   amd64 only; arm64 builds but is untested, and setting an application's
   volume is not supported there.
-- Browser tabs can't be routed separately: browsers mix all tabs into one
-  process before Windows sees the audio.
+- Routing a browser tab needs the extension, loaded unpacked for now, and
+  one click on the tab per browser session. The extension hasn't been
+  run in a browser by its developers yet.
 - The app is not readable by screen readers and has no tray icon.
 - Copies stop when Sona exits; moves persist in Windows.
 - Release executables are not code-signed.

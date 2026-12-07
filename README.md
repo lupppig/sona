@@ -40,6 +40,10 @@ Early development (Stage 5 of 5: hardening). What works today:
   ones play copies. Routes are remembered. It also shows the output
   devices and has light and dark themes and an option to start at
   sign-in.
+- Routing single browser tabs, with a browser extension for Brave, Chrome
+  and Edge (`browser/chromium`). Browsers play all tabs as one app, so the
+  extension separates them; the app shows and controls routed tabs. Not
+  yet tried in a browser.
 
 What does not exist yet: other operating systems, a system tray icon,
 and screen-reader support in the app. Moving applications relies on an
@@ -79,7 +83,8 @@ make example   # writes .demo/speakers.wav and .demo/headphones.wav
 - [Platform support](docs/PLATFORM_SUPPORT.md)
 - [Development](DEVELOPMENT.md): building, testing, contribution rules
 - [Architecture decision records](docs/adr/)
-- [Per-tab browser routing](docs/BROWSER_TAB_ROUTING.md): plan (proposal)
+- [Per-tab browser routing](docs/BROWSER_TAB_ROUTING.md) and the
+  [browser extension](browser/chromium/README.md)
 
 ## License
 

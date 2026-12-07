@@ -45,6 +45,7 @@ any operating-system audio integration exists.
 | Move another app's output to a different device | Supported¹ ⁴ (undocumented interface) | Not yet implemented | Unsupported                                      | Unsupported                           |
 | Another app's volume and mute       | Supported¹ ⁵ (amd64 only for volume) | Not yet implemented              | Unsupported                                      | Unsupported                           |
 | Route an app to several devices, following restarts | Supported¹ ⁶ (`Router`) | Not yet implemented                  | Not yet implemented                              | Unsupported                           |
+| Route individual browser tabs       | Implemented, not verified⁸ (Chromium extension) | Not yet implemented | Unsupported                               | Unsupported                           |
 | Desktop app                         | Partially supported⁷            | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
 | SDK streams from apps embedding Sona | Supported (engine level)       | Supported (engine level)               | Not yet implemented (needs bindings)             | Not yet implemented (needs bindings)  |
 
@@ -138,3 +139,12 @@ page offscreen in both themes. Known gaps:
 - No system tray icon. Starting at sign-in starts the window minimized.
 - Using it with real applications such as Spotify, rather than the test
   helper, has not been tested yet.
+
+⁸ Browsers mix all tabs in one process, so tabs are separated by Sona's
+extension (`browser/chromium`), which captures a tab the user invokes it
+on and plays it on the chosen devices. The app shows and controls routed
+tabs through native messaging. The extension's logic, the app's side of
+the connection and the real `sona.exe` acting as the native messaging
+host are tested. The extension itself has not yet been run in a browser.
+See [BROWSER_TAB_ROUTING.md](BROWSER_TAB_ROUTING.md) for its open
+questions.

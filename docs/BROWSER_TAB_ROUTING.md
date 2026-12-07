@@ -1,7 +1,11 @@
 # Per-tab browser routing: plan
 
-Status: **proposal**, nothing implemented. Phase 0 is a spike that decides
-whether to go ahead.
+Status: phases 1 and 2 **implemented, not yet verified in a browser**.
+The extension is in `browser/chromium`, and the app side in `cmd/sona`. The
+decisions are recorded in
+[ADR 0004](adr/0004-browser-tabs-through-an-extension.md). The spike's
+questions below are still open until someone runs it in Brave; they go
+into the platform matrix when answered.
 
 ## Problem
 
@@ -118,10 +122,11 @@ toolbar click ──▶ service worker ──stream ID──▶ offscreen docume
    policy covering the microphone permission and tab audio, docs, and a row
    in the platform matrix.
 
-## Decisions for the maintainer
+## Decisions
 
-- Which browsers come first: Brave, Chrome, Edge.
-- Whether to publish to the browser stores, which needs developer accounts
-  and a privacy policy, or to start with loading the extension unpacked.
-- Whether the one-time microphone permission prompt is acceptable. It is
-  required for choosing devices.
+- Brave first, with Chrome, Edge and Chromium registered too, since they
+  share the extension.
+- The extension is loaded unpacked until it has store listings, which
+  need developer accounts and a privacy policy.
+- The one-time microphone permission is accepted as the cost of choosing
+  devices, and explained where it is asked for.
