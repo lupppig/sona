@@ -10,13 +10,14 @@ permissions:
 
 jobs:
   test:
-    # Engine tests are hardware-free, so they run on every desktop OS. They
-    # check portability and the race detector; they do not exercise audio
-    # devices.
+    # Engine tests are hardware-free. They check portability and the race
+    # detector; they do not exercise audio devices. macOS is not a target
+    # yet: make cross (in lint) only checks that the engine still compiles
+    # for it.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         # 1.22 is the minimum declared in go.mod; testing it keeps that
         # promise to embedding projects honest.
         go: ['1.22.x', stable]
