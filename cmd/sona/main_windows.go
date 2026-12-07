@@ -135,7 +135,7 @@ func openLog() (*slog.Logger, string) {
 		return slog.New(slog.NewTextHandler(io.Discard, nil)), ""
 	}
 	log := slog.New(slog.NewTextHandler(f, nil))
-	log.Info("Sona started", "pid", os.Getpid())
+	log.Info("Sona started", "version", version, "pid", os.Getpid())
 	return log, path
 }
 

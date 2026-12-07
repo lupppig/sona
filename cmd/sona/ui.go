@@ -564,6 +564,7 @@ func (u *ui) diagnostics(gtx C, s snapshot) D {
 		}
 	}
 	line("", true)
+	line("Sona "+s.Version, true)
 	line("Log: "+s.LogPath, true)
 	line("Settings: "+s.ConfigPath, true)
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)

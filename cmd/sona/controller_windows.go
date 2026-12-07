@@ -170,6 +170,7 @@ func (c *controller) refresh() {
 		Theme:            c.cfg.Theme,
 		StartWithWindows: startupEnabled(),
 		StartupSupported: startupCommand() != "",
+		Version:          version,
 		LogPath:          c.logPath,
 		ConfigPath:       c.cfgPath,
 		Notice:           c.notice,

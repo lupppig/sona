@@ -16,6 +16,7 @@ type snapshot struct {
 	Theme            string
 	StartWithWindows bool
 	StartupSupported bool
+	Version          string
 	LogPath          string
 	ConfigPath       string
 	// Notice is an error to show until dismissed.
