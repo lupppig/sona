@@ -1,0 +1,664 @@
+package sona_test
+
+import (
+	"errors"
+	"math"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lupppig/sona"
+)
+
+var (
+	stereo48 = sona.Format{SampleRate: 48000, Channels: 2}
+	mono48   = sona.Format{SampleRate: 48000, Channels: 1}
+)
+
+const block = 256
+
+func newEngine(t testing.TB, cfg sona.Config) *sona.Engine {
+	t.Helper()
+	e, err := sona.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.Close() })
+	return e
+}
+
+func openStream(t testing.TB, e *sona.Engine, name string, f sona.Format) *sona.Stream {
+	t.Helper()
+	s, err := e.OpenStream(sona.StreamConfig{Name: name, Format: f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func addOutput(t testing.TB, e *sona.Engine, id sona.DeviceID, f sona.Format) *sona.Output {
+	t.Helper()
+	o, err := e.AddOutput(sona.OutputConfig{ID: id, Name: string(id), Format: f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+func constant(frames, channels int, v float32) []float32 {
+	b := make([]float32, frames*channels)
+	for i := range b {
+		b[i] = v
+	}
+	return b
+}
+
+func render(o *sona.Output, frames int) []float32 {
+	b := make([]float32, frames*o.Format().Channels)
+	o.Render(b)
+	return b
+}
+
+func mustWrite(t testing.TB, s *sona.Stream, samples []float32) {
+	t.Helper()
+	if err := s.Write(samples); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// settle pushes one block through so the route's fade-in has completed and
+// later blocks render at exactly the configured gain.
+func settle(t testing.TB, s *sona.Stream, o *sona.Output) {
+	t.Helper()
+	mustWrite(t, s, constant(block, s.Format().Channels, 0))
+	render(o, block)
+}
+
+func assertAll(t testing.TB, got []float32, want float32) {
+	t.Helper()
+	for i, v := range got {
+		if math.Abs(float64(v-want)) > 1e-6 {
+			t.Fatalf("sample %d = %v, want %v", i, v, want)
+		}
+	}
+}
+
+func routeStats(t testing.TB, e *sona.Engine, id sona.StreamID, dev sona.DeviceID) sona.RouteStats {
+	t.Helper()
+	for _, s := range e.Stats().Streams {
+		if s.ID != id {
+			continue
+		}
+		for _, r := range s.Routes {
+			if r.Device == dev {
+				return r
+			}
+		}
+	}
+	t.Fatalf("no route stats for stream %d -> %q", id, dev)
+	return sona.RouteStats{}
+}
+
+func TestConfigValidation(t *testing.T) {
+	if _, err := sona.New(sona.Config{BufferFrames: 8}); !errors.Is(err, sona.ErrInvalidConfig) {
+		t.Errorf("New with tiny buffer: err = %v, want ErrInvalidConfig", err)
+	}
+	e := newEngine(t, sona.Config{})
+	for _, f := range []sona.Format{{SampleRate: 0, Channels: 2}, {SampleRate: 48000, Channels: 0}, {SampleRate: 48000, Channels: 9}} {
+		if _, err := e.OpenStream(sona.StreamConfig{Format: f}); !errors.Is(err, sona.ErrInvalidConfig) {
+			t.Errorf("OpenStream(%v): err = %v, want ErrInvalidConfig", f, err)
+		}
+	}
+	if _, err := e.AddOutput(sona.OutputConfig{Format: stereo48}); !errors.Is(err, sona.ErrInvalidConfig) {
+		t.Errorf("AddOutput with empty ID: err = %v, want ErrInvalidConfig", err)
+	}
+	addOutput(t, e, "a", stereo48)
+	if _, err := e.AddOutput(sona.OutputConfig{ID: "a", Format: stereo48}); !errors.Is(err, sona.ErrDeviceExists) {
+		t.Errorf("duplicate AddOutput: err = %v, want ErrDeviceExists", err)
+	}
+	s := openStream(t, e, "s", stereo48)
+	for _, v := range []float32{-0.1, sona.MaxVolume + 1, float32(math.NaN())} {
+		if err := s.SetVolume(v); !errors.Is(err, sona.ErrInvalidConfig) {
+			t.Errorf("SetVolume(%v): err = %v, want ErrInvalidConfig", v, err)
+		}
+	}
+	if err := s.Write(make([]float32, 3)); !errors.Is(err, sona.ErrBufferLength) {
+		t.Errorf("Write of 1.5 frames: err = %v, want ErrBufferLength", err)
+	}
+}
+
+func TestUnroutedAudioIsDiscarded(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	s := openStream(t, e, "s", stereo48)
+	o := addOutput(t, e, "out", stereo48)
+	mustWrite(t, s, constant(block, 2, 0.5))
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	assertAll(t, render(o, block), 0)
+}
+
+func TestRenderPreservesSamples(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	s := openStream(t, e, "s", stereo48)
+	o := addOutput(t, e, "out", stereo48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, s, o)
+
+	in := make([]float32, block*2)
+	for i := range in {
+		in[i] = float32(i%97)/97 - 0.5
+	}
+	mustWrite(t, s, in)
+	out := render(o, block)
+	for i := range in {
+		if out[i] != in[i] {
+			t.Fatalf("sample %d = %v, want %v", i, out[i], in[i])
+		}
+	}
+}
+
+func TestNewRouteFadesIn(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	s := openStream(t, e, "s", mono48)
+	o := addOutput(t, e, "out", mono48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, s, constant(block, 1, 1))
+	out := render(o, block)
+	if out[0] <= 0 || out[0] > 0.01 {
+		t.Errorf("first sample = %v, want a small positive value", out[0])
+	}
+	if out[block-1] != 1 {
+		t.Errorf("last sample = %v, want 1", out[block-1])
+	}
+	for i := 1; i < block; i++ {
+		if out[i] < out[i-1] {
+			t.Fatalf("fade-in not monotonic at %d: %v < %v", i, out[i], out[i-1])
+		}
+	}
+}
+
+func TestMixesStreams(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	o := addOutput(t, e, "out", stereo48)
+	a := openStream(t, e, "a", stereo48)
+	b := openStream(t, e, "b", stereo48)
+	for _, s := range []*sona.Stream{a, b} {
+		if err := s.SetOutputs("out"); err != nil {
+			t.Fatal(err)
+		}
+		mustWrite(t, s, constant(block, 2, 0))
+	}
+	render(o, block)
+
+	mustWrite(t, a, constant(block, 2, 0.25))
+	mustWrite(t, b, constant(block, 2, 0.5))
+	assertAll(t, render(o, block), 0.75)
+}
+
+func TestStreamVolumeAndMute(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	s := openStream(t, e, "s", stereo48)
+	o := addOutput(t, e, "out", stereo48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, s, o)
+
+	if err := s.SetVolume(0.5); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, s, constant(block*2, 2, 0.8))
+	ramp := render(o, block)
+	if ramp[0] <= 0.4 || ramp[len(ramp)-1] != 0.4 {
+		t.Errorf("volume ramp went from %v to %v, want (0.4, 0.8] to 0.4", ramp[0], ramp[len(ramp)-1])
+	}
+	assertAll(t, render(o, block), 0.4)
+
+	s.SetMuted(true)
+	mustWrite(t, s, constant(block*2, 2, 0.8))
+	render(o, block) // ramp down
+	assertAll(t, render(o, block), 0)
+
+	s.SetMuted(false)
+	mustWrite(t, s, constant(block*2, 2, 0.8))
+	render(o, block) // ramp up
+	assertAll(t, render(o, block), 0.4)
+}
+
+func TestRouteVolumeIsPerDevice(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	s := openStream(t, e, "s", stereo48)
+	speakers := addOutput(t, e, "speakers", stereo48)
+	headphones := addOutput(t, e, "headphones", stereo48)
+	if err := s.SetOutputs("speakers", "headphones"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRouteVolume("headphones", 0.5); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRouteMuted("speakers", true); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, s, constant(block, 2, 0))
+	render(speakers, block)
+	render(headphones, block)
+
+	mustWrite(t, s, constant(block, 2, 0.6))
+	assertAll(t, render(speakers, block), 0)
+	assertAll(t, render(headphones, block), 0.3)
+
+	if err := s.SetRouteVolume("elsewhere", 1); !errors.Is(err, sona.ErrNotRouted) {
+		t.Errorf("SetRouteVolume on unrouted device: err = %v, want ErrNotRouted", err)
+	}
+}
+
+func TestChannelConversion(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	s := openStream(t, e, "mono", mono48)
+	o := addOutput(t, e, "out", stereo48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, s, o)
+	mustWrite(t, s, []float32{0.1, 0.2})
+	out := render(o, 2)
+	want := []float32{0.1, 0.1, 0.2, 0.2}
+	for i := range want {
+		if out[i] != want[i] {
+			t.Fatalf("out = %v, want %v", out, want)
+		}
+	}
+
+	surround := addOutput(t, e, "surround", sona.Format{SampleRate: 48000, Channels: 6})
+	st := openStream(t, e, "stereo", stereo48)
+	if err := st.SetOutputs(surround.ID()); !errors.Is(err, sona.ErrFormatMismatch) {
+		t.Errorf("stereo -> 5.1: err = %v, want ErrFormatMismatch", err)
+	}
+}
+
+func TestSetOutputsIsAtomic(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	addOutput(t, e, "a", stereo48)
+	addOutput(t, e, "slow", sona.Format{SampleRate: 44100, Channels: 2})
+	s := openStream(t, e, "s", stereo48)
+	if err := s.SetOutputs("a"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.SetOutputs("a", "slow"); !errors.Is(err, sona.ErrFormatMismatch) {
+		t.Errorf("sample-rate mismatch: err = %v, want ErrFormatMismatch", err)
+	}
+	if err := s.SetOutputs("missing"); !errors.Is(err, sona.ErrUnknownDevice) {
+		t.Errorf("unknown device: err = %v, want ErrUnknownDevice", err)
+	}
+	if got := s.Outputs(); len(got) != 1 || got[0] != "a" {
+		t.Errorf("Outputs after failed calls = %v, want [a]", got)
+	}
+
+	if err := s.SetOutputs("a", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Outputs(); len(got) != 1 {
+		t.Errorf("duplicate IDs not collapsed: %v", got)
+	}
+}
+
+func TestOverrunAndUnderrunAreCounted(t *testing.T) {
+	e := newEngine(t, sona.Config{BufferFrames: 64})
+	s := openStream(t, e, "s", mono48)
+	o := addOutput(t, e, "out", mono48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+
+	render(o, 32) // before the producer starts: not an underrun
+	if r := routeStats(t, e, s.ID(), "out"); r.UnderrunFrames != 0 {
+		t.Errorf("underrun before first write = %d, want 0", r.UnderrunFrames)
+	}
+
+	mustWrite(t, s, constant(100, 1, 0.1))
+	r := routeStats(t, e, s.ID(), "out")
+	if r.OverrunFrames != 36 || r.BufferedFrames != 64 {
+		t.Errorf("after overfilling: overrun %d buffered %d, want 36 and 64", r.OverrunFrames, r.BufferedFrames)
+	}
+
+	render(o, 128)
+	if r := routeStats(t, e, s.ID(), "out"); r.UnderrunFrames != 64 || r.BufferedFrames != 0 {
+		t.Errorf("after draining: underrun %d buffered %d, want 64 and 0", r.UnderrunFrames, r.BufferedFrames)
+	}
+}
+
+func TestMixIsClampedAndClippingCounted(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	o := addOutput(t, e, "out", mono48)
+	var streams []*sona.Stream
+	for i := 0; i < 2; i++ {
+		s := openStream(t, e, "loud", mono48)
+		if err := s.SetOutputs("out"); err != nil {
+			t.Fatal(err)
+		}
+		mustWrite(t, s, constant(block, 1, 0))
+		streams = append(streams, s)
+	}
+	render(o, block)
+	for _, s := range streams {
+		mustWrite(t, s, constant(10, 1, 0.75))
+	}
+	assertAll(t, render(o, 10), 1)
+	if got := e.Stats().Devices[0].ClippedSamples; got != 10 {
+		t.Errorf("ClippedSamples = %d, want 10", got)
+	}
+}
+
+func TestRouteSurvivesDeviceReconnect(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	s := openStream(t, e, "s", stereo48)
+	o := addOutput(t, e, "bt", stereo48)
+	if err := s.SetOutputs("bt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRouteVolume("bt", 0.5); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := o.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if r := routeStats(t, e, s.ID(), "bt"); r.Connected {
+		t.Fatal("route still connected after device removal")
+	}
+	mustWrite(t, s, constant(block, 2, 0.5)) // goes nowhere, must not count as overrun
+	assertAll(t, render(o, block), 0)
+	if err := s.SetRouteVolume("bt", 0.25); err != nil {
+		t.Errorf("SetRouteVolume while disconnected: %v", err)
+	}
+
+	o2 := addOutput(t, e, "bt", stereo48)
+	r := routeStats(t, e, s.ID(), "bt")
+	if !r.Connected || r.Volume != 0.25 || r.OverrunFrames != 0 {
+		t.Fatalf("after reconnect: %+v, want connected at volume 0.25 with no overruns", r)
+	}
+	settle(t, s, o2)
+	mustWrite(t, s, constant(block, 2, 0.8))
+	assertAll(t, render(o2, block), 0.2)
+}
+
+func TestReconnectWithIncompatibleFormatStaysDisconnected(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	s := openStream(t, e, "s", stereo48)
+	o := addOutput(t, e, "dev", stereo48)
+	if err := s.SetOutputs("dev"); err != nil {
+		t.Fatal(err)
+	}
+	o.Close()
+	o = addOutput(t, e, "dev", sona.Format{SampleRate: 44100, Channels: 2})
+	if routeStats(t, e, s.ID(), "dev").Connected {
+		t.Fatal("route connected to a device with a different sample rate")
+	}
+	o.Close()
+	addOutput(t, e, "dev", stereo48)
+	if !routeStats(t, e, s.ID(), "dev").Connected {
+		t.Fatal("route not restored when the compatible device returned")
+	}
+}
+
+func TestEvents(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	events, cancel := e.Subscribe(16)
+
+	o := addOutput(t, e, "out", stereo48)
+	s := openStream(t, e, "s", stereo48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	o.Close()
+	s.Close()
+
+	want := []sona.Event{
+		{Kind: sona.EventDeviceAdded, Device: "out"},
+		{Kind: sona.EventStreamOpened, Stream: s.ID()},
+		{Kind: sona.EventRoutesChanged, Stream: s.ID()},
+		{Kind: sona.EventRoutesChanged, Stream: s.ID(), Device: "out"},
+		{Kind: sona.EventDeviceRemoved, Device: "out"},
+		{Kind: sona.EventStreamClosed, Stream: s.ID()},
+	}
+	for i, w := range want {
+		select {
+		case got := <-events:
+			if got != w {
+				t.Fatalf("event %d = %+v (%v), want %+v (%v)", i, got, got.Kind, w, w.Kind)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("event %d not delivered", i)
+		}
+	}
+
+	cancel()
+	if _, ok := <-events; ok {
+		t.Fatal("channel open after cancel")
+	}
+	cancel() // idempotent
+
+	events2, _ := e.Subscribe(1)
+	e.Close()
+	if _, ok := <-events2; ok {
+		t.Fatal("channel open after engine close")
+	}
+}
+
+func TestSlowSubscriberDropsEvents(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	_, cancel := e.Subscribe(1)
+	defer cancel()
+	openStream(t, e, "a", stereo48)
+	openStream(t, e, "b", stereo48)
+	if got := e.Stats().EventsDropped; got != 1 {
+		t.Fatalf("EventsDropped = %d, want 1", got)
+	}
+}
+
+func TestClose(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	s := openStream(t, e, "s", stereo48)
+	o := addOutput(t, e, "out", stereo48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, s, constant(block, 2, 0.5))
+
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Errorf("second Close: %v", err)
+	}
+	if err := s.Write(constant(block, 2, 0.5)); !errors.Is(err, sona.ErrClosed) {
+		t.Errorf("Write after Close: err = %v, want ErrClosed", err)
+	}
+	assertAll(t, render(o, block), 0) // queued audio discarded
+	if len(e.Stats().Streams) != 0 {
+		t.Error("closed stream still reported in Stats")
+	}
+
+	e.Close()
+	if _, err := e.OpenStream(sona.StreamConfig{Format: stereo48}); !errors.Is(err, sona.ErrClosed) {
+		t.Errorf("OpenStream after engine Close: err = %v, want ErrClosed", err)
+	}
+	if _, err := e.AddOutput(sona.OutputConfig{ID: "x", Format: stereo48}); !errors.Is(err, sona.ErrClosed) {
+		t.Errorf("AddOutput after engine Close: err = %v, want ErrClosed", err)
+	}
+	buf := constant(block, 2, 9)
+	o.Render(buf)
+	assertAll(t, buf, 0)
+}
+
+func TestWriteInt16(t *testing.T) {
+	e := newEngine(t, sona.Config{BufferFrames: 4096})
+	s := openStream(t, e, "s", mono48)
+	o := addOutput(t, e, "out", mono48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, s, o)
+
+	// Larger than the internal conversion chunk, to cover chunking.
+	in := make([]int16, 3000)
+	for i := range in {
+		in[i] = int16(i*7 - 10000)
+	}
+	if err := s.WriteInt16(in); err != nil {
+		t.Fatal(err)
+	}
+	out := render(o, len(in))
+	for i, v := range in {
+		if want := float32(v) / 32768; out[i] != want {
+			t.Fatalf("sample %d = %v, want %v", i, out[i], want)
+		}
+	}
+}
+
+func TestRealtimePathsDoNotAllocate(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	o := addOutput(t, e, "out", stereo48)
+	var streams []*sona.Stream
+	for i := 0; i < 4; i++ {
+		s := openStream(t, e, "s", stereo48)
+		if err := s.SetOutputs("out"); err != nil {
+			t.Fatal(err)
+		}
+		streams = append(streams, s)
+	}
+	in := constant(block, 2, 0.1)
+	in16 := make([]int16, block*2)
+	out := make([]float32, block*2)
+
+	allocs := testing.AllocsPerRun(200, func() {
+		for _, s := range streams {
+			_ = s.Write(in)
+		}
+		o.Render(out)
+	})
+	if allocs != 0 {
+		t.Errorf("Write+Render allocated %.1f times per block", allocs)
+	}
+	if allocs := testing.AllocsPerRun(200, func() { _ = streams[0].WriteInt16(in16); o.Render(out) }); allocs != 0 {
+		t.Errorf("WriteInt16+Render allocated %.1f times per block", allocs)
+	}
+}
+
+// TestConcurrentUse exercises producers, a render loop and control-plane
+// changes at the same time. Its value is in running under -race.
+func TestConcurrentUse(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	a := addOutput(t, e, "a", stereo48)
+	addOutput(t, e, "b", stereo48)
+	s1 := openStream(t, e, "s1", stereo48)
+	s2 := openStream(t, e, "s2", mono48)
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	loop := func(f func()) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					f()
+				}
+			}
+		}()
+	}
+
+	in2, in1 := constant(block, 2, 0.1), constant(block, 1, 0.1)
+	loop(func() { _ = s1.Write(in2) })
+	loop(func() { _ = s1.Write(in2) }) // second producer on the same stream
+	loop(func() { _ = s2.Write(in1) })
+	outA := make([]float32, block*2)
+	loop(func() { a.Render(outA) })
+	i := 0
+	loop(func() {
+		i++
+		switch i % 5 {
+		case 0:
+			_ = s1.SetOutputs("a", "b")
+		case 1:
+			_ = s2.SetOutputs("a")
+		case 2:
+			_ = s1.SetVolume(float32(i%3) / 2)
+			s2.SetMuted(i%2 == 0)
+		case 3:
+			_ = s1.SetOutputs("b")
+		case 4:
+			_ = e.Stats()
+		}
+	})
+	loop(func() {
+		// Unplug and replug a device the render loop isn't driving.
+		if b, err := e.AddOutput(sona.OutputConfig{ID: "b", Format: stereo48}); err == nil {
+			b.Render(make([]float32, 64))
+			b.Close()
+		}
+	})
+
+	time.Sleep(200 * time.Millisecond)
+	close(stop)
+	wg.Wait()
+}
+
+func BenchmarkRender(b *testing.B) {
+	for _, n := range []int{1, 8, 32} {
+		b.Run(strconv.Itoa(n)+"streams", func(b *testing.B) {
+			e := newEngine(b, sona.Config{})
+			o := addOutput(b, e, "out", stereo48)
+			var streams []*sona.Stream
+			for i := 0; i < n; i++ {
+				s := openStream(b, e, "s", stereo48)
+				if err := s.SetOutputs("out"); err != nil {
+					b.Fatal(err)
+				}
+				streams = append(streams, s)
+			}
+			in := constant(block, 2, 0.01)
+			out := make([]float32, block*2)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				for _, s := range streams {
+					_ = s.Write(in)
+				}
+				b.StartTimer()
+				o.Render(out)
+			}
+		})
+	}
+}
+
+func BenchmarkWriteTwoRoutes(b *testing.B) {
+	e := newEngine(b, sona.Config{})
+	a := addOutput(b, e, "a", stereo48)
+	c := addOutput(b, e, "c", stereo48)
+	s := openStream(b, e, "s", stereo48)
+	if err := s.SetOutputs("a", "c"); err != nil {
+		b.Fatal(err)
+	}
+	in := constant(block, 2, 0.01)
+	out := make([]float32, block*2)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		_ = s.Write(in)
+		b.StopTimer()
+		a.Render(out)
+		c.Render(out)
+		b.StartTimer()
+	}
+}
