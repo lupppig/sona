@@ -80,5 +80,4 @@ make example   # writes .demo/speakers.wav and .demo/headphones.wav
 
 ## License
 
-Not chosen yet. Until a license is added, no rights to use, modify or
-distribute this code are granted.
+MIT. See [LICENSE](LICENSE).

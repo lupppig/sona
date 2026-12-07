@@ -47,5 +47,3 @@ public API; patch versions don't.
   remove it, delete the executable and those folders, and turn off "Start
   with Windows" first (it is a value under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
-- **License.** The repository has no license file yet. Choose one before
-  the first public release.
