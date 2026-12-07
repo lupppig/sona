@@ -226,7 +226,7 @@ func (c *Capture) run(ready chan<- error) {
 		s.close()
 	}()
 	c.handles[0] = s.event
-	c.zeros = make([]float32, int(s.bufferFrames)*f.Channels)
+	c.zeros = silenceBuffer(f)
 
 	revert := enterProAudio()
 	defer revert()
@@ -304,6 +304,14 @@ func (c *Capture) drain(s *audioStream) error {
 			return err
 		}
 	}
+}
+
+// silenceBuffer returns the zeros written in place of packets Windows
+// marks silent. It is sized from the buffer Sona requested, because process
+// loopback clients don't report a usable buffer size; drain writes larger
+// packets in pieces.
+func silenceBuffer(f sona.Format) []float32 {
+	return make([]float32, int(captureBufferDuration.Seconds()*float64(f.SampleRate))*f.Channels)
 }
 
 // channelMask returns the WAVEFORMATEXTENSIBLE speaker mask for mono or

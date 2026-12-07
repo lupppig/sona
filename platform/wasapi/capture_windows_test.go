@@ -265,7 +265,7 @@ func TestCaptureCallsDoNotAllocate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer syscall.CloseHandle(proc)
-	c := &Capture{stream: stream, handles: [2]syscall.Handle{s.event, proc}, zeros: make([]float32, int(s.bufferFrames)*2)}
+	c := &Capture{stream: stream, handles: [2]syscall.Handle{s.event, proc}, zeros: silenceBuffer(format)}
 	if err := s.start(); err != nil {
 		t.Fatal(err)
 	}

@@ -71,6 +71,9 @@ type audioStream struct {
 	service      comObject
 	event        syscall.Handle // signalled each device period; 0 if polled
 	format       sona.Format
+	// bufferFrames is the device buffer size. It is meaningless for
+	// process loopback clients: their GetBufferSize succeeds but reports
+	// garbage (values from 0 to over two billion were seen on build 22000).
 	bufferFrames uint32
 
 	padding  uint32
