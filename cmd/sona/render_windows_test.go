@@ -51,6 +51,7 @@ func TestRenderPages(t *testing.T) {
 	s.Levels = levels{
 		Apps:    map[string]float32{`C:\Apps\Spotify.exe`: 0.5, `C:\Apps\chrome.exe`: 0.95},
 		Devices: map[string]float32{"{spk}": 0.6, "{hp}": 0.2},
+		Tabs:    map[string]float32{tabKey(1, 7): 0.4},
 	}
 	if icon, err := appicon.Load(`C:\Windows\notepad.exe`, iconSize); err == nil {
 		s.Apps[0].Icon = icon
@@ -87,5 +88,33 @@ func TestRenderPages(t *testing.T) {
 			png.Encode(f, img)
 			f.Close()
 		}
+	}
+
+	// At the window's minimum width, the grid scrolls sideways.
+	const nw, nh = 900, 520
+	narrow, err := headless.NewWindow(nw, nh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer narrow.Release()
+	s.Devices = append(s.Devices, deviceView{ID: "{hdmi}", Name: "LG TV (NVIDIA High Definition Audio)"})
+	u := newUI(material.NewTheme(), &fakeActions{})
+	ops := new(op.Ops)
+	gtx := layout.Context{Ops: ops, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(nw, nh))}
+	u.Layout(gtx, s, true)
+	if err := narrow.Frame(ops); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	if err := narrow.Screenshot(img); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(dir, "apps-narrow-dark.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
 	}
 }
