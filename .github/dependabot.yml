@@ -1,0 +1,30 @@
+# Dependabot opens pull requests for updates, grouped so each ecosystem
+# gets one pull request a week. CI runs on them, but each needs a person
+# to review and merge it.
+#
+# Not listed, because they have no dependencies: the engine module (/,
+# standard library only, by design) and the browser extension (no npm
+# packages).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # The desktop app: Gio and golang.org/x. Gio is before 1.0 and its minor
+  # versions change its API, so read the release notes of a Gio update;
+  # the app's UI tests run on the pull request.
+  - package-ecosystem: gomod
+    directory: /cmd/sona
+    schedule:
+      interval: weekly
+    ignore:
+      # The engine, in this repository, through a replace directive.
+      - dependency-name: github.com/lupppig/sona
+    groups:
+      go:
+        patterns: ["*"]
