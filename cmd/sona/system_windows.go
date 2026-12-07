@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"os"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -39,14 +40,20 @@ func startupCommand() string {
 }
 
 // startupEnabled reports whether Sona is registered to start at sign-in.
-func startupEnabled() bool {
+func startupEnabled() bool { return startupValue() != "" }
+
+// startupValue is the command registered to start Sona at sign-in, or "".
+func startupValue() string {
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
 	if err != nil {
-		return false
+		return ""
 	}
 	defer k.Close()
 	v, _, err := k.GetStringValue(runValue)
-	return err == nil && v != ""
+	if err != nil {
+		return ""
+	}
+	return v
 }
 
 // setStartup registers or unregisters Sona to start at sign-in, for the
@@ -70,11 +77,24 @@ func setStartup(on bool) error {
 	return k.SetStringValue(runValue, cmd)
 }
 
-// unregister removes what Sona registers with Windows outside its own
-// folders: start at sign-in and the browser extension's host. Settings and
-// the log are kept.
+// unregister removes what this copy of Sona registered with Windows
+// outside its own folders: start at sign-in and the browser extension's
+// host. Registrations that point at another copy, such as a standalone
+// executable beside an installed one, are left alone, and so are settings
+// and the log.
 func unregister() error {
-	return errors.Join(setStartup(false), unregisterBrowserHost())
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	if cmd := startupCommand(); cmd != "" && strings.EqualFold(startupValue(), cmd) {
+		errs = append(errs, setStartup(false))
+	}
+	if browserHostRegistered(exe) {
+		errs = append(errs, unregisterBrowserHost())
+	}
+	return errors.Join(errs...)
 }
 
 // acquireSingleInstance returns false if another Sona is running. Two
