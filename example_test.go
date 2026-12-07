@@ -97,10 +97,17 @@ func ExampleStream_SetOutputs() {
 	engine, _ := sona.New(sona.Config{})
 	defer engine.Close()
 
-	_, _ = engine.AddOutput(sona.OutputConfig{ID: "dac", Format: sona.Format{SampleRate: 44100, Channels: 2}})
-	s, _ := engine.OpenStream(sona.StreamConfig{Format: sona.Format{SampleRate: 48000, Channels: 2}})
+	_, _ = engine.AddOutput(sona.OutputConfig{ID: "dac", Format: sona.Format{SampleRate: 48000, Channels: 2}})
+	_, _ = engine.AddOutput(sona.OutputConfig{ID: "surround", Format: sona.Format{SampleRate: 48000, Channels: 6}})
 
-	err := s.SetOutputs("dac")
+	// Sample rates are converted per route.
+	cd, _ := engine.OpenStream(sona.StreamConfig{Format: sona.Format{SampleRate: 44100, Channels: 2}})
+	fmt.Println(cd.SetOutputs("dac"))
+
+	// Stereo to 5.1 needs a layout-aware upmix, which isn't supported.
+	err := cd.SetOutputs("surround")
 	fmt.Println(errors.Is(err, sona.ErrFormatMismatch))
-	// Output: true
+	// Output:
+	// <nil>
+	// true
 }

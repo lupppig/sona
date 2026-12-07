@@ -109,10 +109,11 @@ type RouteStats struct {
 	// BufferedFrames is the audio queued for the device right now, which is
 	// the latency the queue currently adds.
 	BufferedFrames int
-	// OverrunFrames counts frames dropped because the queue was full.
+	// OverrunFrames counts stream frames dropped because the queue was
+	// full.
 	OverrunFrames uint64
-	// UnderrunFrames counts frames rendered as silence because the queue was
-	// empty after the producer had started writing.
+	// UnderrunFrames counts output frames rendered as silence because the
+	// queue was empty after the producer had started writing.
 	UnderrunFrames uint64
 }
 

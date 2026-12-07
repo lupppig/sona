@@ -214,13 +214,8 @@ type DeviceInfo struct {
 
 // checkRoutable reports whether audio in stream format sf can be rendered
 // to an output in format of.
+// Sample rates always can be; channel layouts are more restricted.
 func checkRoutable(sf, of Format) error {
-	if sf.SampleRate != of.SampleRate {
-		// Resampling is planned; until then mismatched rates are rejected
-		// rather than played at the wrong speed.
-		return fmt.Errorf("%w: stream is %d Hz, output is %d Hz (sample-rate conversion is not implemented yet)",
-			ErrFormatMismatch, sf.SampleRate, of.SampleRate)
-	}
 	if !dsp.CanConvertChannels(sf.Channels, of.Channels) {
 		return fmt.Errorf("%w: cannot convert %d channels to %d", ErrFormatMismatch, sf.Channels, of.Channels)
 	}
@@ -246,6 +241,10 @@ func (e *Engine) attach(s *Stream, w *routeWant) bool {
 		stream: s,
 		output: o,
 		ring:   buffer.NewRing(s.bufferFrames, s.format.Channels),
+	}
+	if s.format.SampleRate != o.format.SampleRate {
+		ratio := float64(s.format.SampleRate) / float64(o.format.SampleRate)
+		r.rs = dsp.NewResampler(s.format.Channels, ratio, renderChunkFrames)
 	}
 	w.live = r
 	o.setRoutes(append(slices.Clone(*o.routes.Load()), r))

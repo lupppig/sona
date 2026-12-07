@@ -65,6 +65,11 @@ type route struct {
 	output *Output
 	ring   *buffer.Ring
 
+	// rs converts from the stream's sample rate to the output's. It is nil
+	// when the rates match, so same-rate routes stay bit-exact. Only the
+	// owning output's render path touches it.
+	rs *dsp.Resampler
+
 	// primed is set on the first write, so frames missing before the
 	// producer has started aren't reported as underruns.
 	primed atomic.Bool

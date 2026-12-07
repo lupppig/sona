@@ -282,17 +282,49 @@ func TestChannelConversion(t *testing.T) {
 	}
 }
 
+func TestSampleRateConversion(t *testing.T) {
+	e := newEngine(t, sona.Config{BufferFrames: 8192})
+	s := openStream(t, e, "cd", sona.Format{SampleRate: 44100, Channels: 2})
+	o := addOutput(t, e, "out", stereo48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+
+	// One second in 100 ms steps: 4410 frames in, 4800 frames out.
+	var last []float32
+	for i := 0; i < 10; i++ {
+		mustWrite(t, s, constant(4410, 2, 0.5))
+		last = render(o, 4800)
+	}
+	assertNear(t, last[len(last)/2:], 0.5, 1e-4)
+
+	// Only the resampler's start-up latency may be missing: the frames
+	// rendered must account for all but a few dozen of the frames written.
+	if r := routeStats(t, e, s.ID(), "out"); r.UnderrunFrames > 64 || r.OverrunFrames != 0 {
+		t.Errorf("underrun %d, overrun %d; want only start-up latency", r.UnderrunFrames, r.OverrunFrames)
+	}
+}
+
+func assertNear(t testing.TB, got []float32, want, tol float64) {
+	t.Helper()
+	for i, v := range got {
+		if math.Abs(float64(v)-want) > tol {
+			t.Fatalf("sample %d = %v, want %v ±%v", i, v, want, tol)
+		}
+	}
+}
+
 func TestSetOutputsIsAtomic(t *testing.T) {
 	e := newEngine(t, sona.Config{})
 	addOutput(t, e, "a", stereo48)
-	addOutput(t, e, "slow", sona.Format{SampleRate: 44100, Channels: 2})
+	addOutput(t, e, "surround", sona.Format{SampleRate: 48000, Channels: 6})
 	s := openStream(t, e, "s", stereo48)
 	if err := s.SetOutputs("a"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := s.SetOutputs("a", "slow"); !errors.Is(err, sona.ErrFormatMismatch) {
-		t.Errorf("sample-rate mismatch: err = %v, want ErrFormatMismatch", err)
+	if err := s.SetOutputs("a", "surround"); !errors.Is(err, sona.ErrFormatMismatch) {
+		t.Errorf("unsupported channel conversion: err = %v, want ErrFormatMismatch", err)
 	}
 	if err := s.SetOutputs("missing"); !errors.Is(err, sona.ErrUnknownDevice) {
 		t.Errorf("unknown device: err = %v, want ErrUnknownDevice", err)
@@ -397,9 +429,9 @@ func TestReconnectWithIncompatibleFormatStaysDisconnected(t *testing.T) {
 		t.Fatal(err)
 	}
 	o.Close()
-	o = addOutput(t, e, "dev", sona.Format{SampleRate: 44100, Channels: 2})
+	o = addOutput(t, e, "dev", sona.Format{SampleRate: 48000, Channels: 6})
 	if routeStats(t, e, s.ID(), "dev").Connected {
-		t.Fatal("route connected to a device with a different sample rate")
+		t.Fatal("route connected to a device with an unsupported channel layout")
 	}
 	o.Close()
 	addOutput(t, e, "dev", stereo48)
@@ -534,6 +566,12 @@ func TestRealtimePathsDoNotAllocate(t *testing.T) {
 		}
 		streams = append(streams, s)
 	}
+	// Include a resampled route.
+	cd := openStream(t, e, "cd", sona.Format{SampleRate: 44100, Channels: 2})
+	if err := cd.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	streams = append(streams, cd)
 	in := constant(block, 2, 0.1)
 	in16 := make([]int16, block*2)
 	out := make([]float32, block*2)

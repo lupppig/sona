@@ -20,7 +20,7 @@ The engine is pure Go and cross-compiles for Windows, macOS and Linux
 | Route restoration after output reconnect    | Supported           |
 | Mono and identity channel conversion        | Supported           |
 | Other channel layouts (e.g. 5.1 to stereo)  | Not yet implemented |
-| Sample-rate conversion                      | Not yet implemented |
+| Sample-rate conversion                      | Supported           |
 | Clock drift correction                      | Not yet implemented |
 | End-to-end latency measurement              | Not yet implemented |
 | C ABI for non-Go hosts                      | Not yet implemented |

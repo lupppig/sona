@@ -83,10 +83,17 @@ func (o *Output) Render(dst []float32) {
 	o.framesRendered.Add(uint64(frames))
 }
 
-// render mixes up to frames frames from the route's queue into out.
+// render mixes up to frames output frames from the route's queue into out.
 func (r *route) render(out []float32, outCh, frames int, scratch []float32) {
 	srcCh := r.stream.format.Channels
-	got := r.ring.Read(scratch[:frames*srcCh])
+	var got int
+	if r.rs == nil {
+		got = r.ring.Read(scratch[:frames*srcCh])
+	} else {
+		in := r.rs.Input(r.rs.Need(frames))
+		r.rs.Commit(r.ring.Read(in))
+		got = r.rs.Process(scratch, frames)
+	}
 	if got < frames && r.primed.Load() {
 		r.want.underrun.Add(uint64(frames - got))
 	}

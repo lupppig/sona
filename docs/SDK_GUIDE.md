@@ -96,8 +96,10 @@ engine (`Config.BufferFrames`) or per stream (`StreamConfig.BufferFrames`).
   `WriteInt16` converts 16-bit PCM for you.
 - A stream can be routed to an output with the same channel count, from mono
   to any channel count, or from any channel count down to mono.
-- Sample rates must currently match exactly. Routing a 44.1 kHz stream to a
-  48 kHz output fails with `ErrFormatMismatch`. Resampling is planned.
+- Any stream sample rate can be routed to any output sample rate. Routes
+  that need conversion resample with high quality, at the cost of 32 frames
+  of extra latency and some CPU. Opening the stream at the device's rate
+  avoids both.
 
 ## Volume, mute and clicks
 

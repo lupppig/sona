@@ -89,8 +89,13 @@ copy-on-write snapshots are safe here without reference counting.
 - **Channels**: identity, mono→N (duplicate) and N→mono (average) only. Other
   layouts are rejected with `ErrFormatMismatch` because a correct downmix
   needs speaker-position metadata.
-- **Sample rate**: stream and output rates must match, otherwise routing
-  fails with `ErrFormatMismatch`. Resampling is **planned** (Stage 2).
+- **Sample rate**: a route whose stream and output rates differ gets its own
+  resampler on the render side (`dsp.Resampler`: 64-tap Kaiser-windowed
+  sinc, 256 linearly interpolated phases, cutoff at 91% of the lower
+  Nyquist). Measured by the dsp tests: residual below -98 dB for test tones
+  up to 15 kHz, and -84 dB for content above the output Nyquist. It adds
+  32 frames of latency and costs about 40 µs per 256-frame stereo block on
+  the development machine. Same-rate routes bypass it and stay bit-exact.
 - **Overrun/underrun**: queues never grow. A write that doesn't fit drops the
   excess frames for that route only. A render with too few queued frames
   plays silence for the rest. Both are counted per route.
@@ -196,7 +201,6 @@ See [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md) for status.
 
 | Component            | Responsibility                                                     | Stage |
 | -------------------- | ------------------------------------------------------------------ | ----- |
-| resampler (`dsp`)    | sample-rate conversion per route                                   | 2     |
 | clock / drift        | timestamps, queue-fill-driven ratio adjustment                     | 2–3   |
 | `platform/windows`   | device enumeration, render outputs, process loopback, notifications | 3     |
 | capture manager      | turns platform capture sessions into streams                       | 3     |
