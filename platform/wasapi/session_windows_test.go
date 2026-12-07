@@ -20,14 +20,14 @@ func TestSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
+	// A process can have a session on each device it has played to; only
+	// the one it is playing on now is active.
+	found, active := false, false
 	for _, s := range sessions {
 		t.Logf("pid %6d active=%-5v %-30q %s", s.ProcessID, s.Active, filepath.Base(s.Executable), s.Device)
 		if s.ProcessID == uint32(helper.Process.Pid) {
 			found = true
-			if !s.Active {
-				t.Error("helper session is not active while it plays")
-			}
+			active = active || s.Active
 			if exe, _ := os.Executable(); !strings.EqualFold(s.Executable, exe) {
 				t.Errorf("helper executable %q, want %q", s.Executable, exe)
 			}
@@ -35,6 +35,8 @@ func TestSessions(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("no session for the tone helper (pid %d)", helper.Process.Pid)
+	} else if !active {
+		t.Error("no helper session is active while it plays")
 	}
 }
 
