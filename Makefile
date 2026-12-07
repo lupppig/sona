@@ -70,7 +70,7 @@ extension-test:
 ## extension: copy the browser extension to a Windows folder to load unpacked (from WSL)
 extension:
 	@dir=$$(wslpath "$$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')")/sona-dev/extension; \
-	rm -rf "$$dir" && mkdir -p "$$dir" && cp browser/chromium/* "$$dir"/ && \
+	rm -rf "$$dir" && mkdir -p "$$dir" && cp -r browser/chromium/. "$$dir"/ && \
 	printf 'Load unpacked from: %s\n' "$$(wslpath -w "$$dir")"
 
 ## dist: build release executables for amd64 and arm64 into dist/, with checksums
