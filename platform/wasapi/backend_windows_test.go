@@ -4,15 +4,19 @@ package wasapi
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/lupppig/sona"
 )
@@ -175,25 +179,34 @@ func TestLiveStreamOnDevice(t *testing.T) {
 
 // startProducer writes gen's samples to stream as a live source paced by
 // the system clock: each tick writes however many frames are due, so a late
-// timer delays audio but never loses it. It returns a function that stops
+// tick delays audio but never loses it. It returns a function that stops
 // the producer and waits for it.
+//
+// It runs the way a capture thread does, so that tests measure Sona rather
+// than the test's scheduling: on its own OS thread registered with MMCSS,
+// woken by a high-resolution Windows timer rather than Go's timers, whose
+// wakeups pass through a normal-priority thread.
 func startProducer(stream *sona.Stream, gen func(frame int) float32) (stop func()) {
 	f := stream.Format()
-	done := make(chan struct{})
+	var stopped atomic.Bool
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		revert := enterProAudio()
+		defer revert()
+		timer, err := newPeriodicTimer(5 * time.Millisecond)
+		if err != nil {
+			panic(fmt.Sprintf("producer timer: %v", err))
+		}
+		defer syscall.CloseHandle(timer)
+
 		buf := make([]float32, f.SampleRate*f.Channels) // up to 1 s per tick
-		tick := time.NewTicker(5 * time.Millisecond)
-		defer tick.Stop()
 		start, written := time.Now(), 0
-		for {
-			select {
-			case <-done:
-				return
-			case <-tick.C:
-			}
+		for !stopped.Load() {
+			syscall.WaitForSingleObject(timer, 100)
 			due := min(int(time.Since(start).Seconds()*float64(f.SampleRate))-written, f.SampleRate)
 			for i := 0; i < due; i++ {
 				v := gen(written + i)
@@ -205,7 +218,31 @@ func startProducer(stream *sona.Stream, gen func(frame int) float32) (stop func(
 			written += due
 		}
 	}()
-	return func() { close(done); wg.Wait() }
+	return func() { stopped.Store(true); wg.Wait() }
+}
+
+var (
+	procCreateWaitableTimerExW = kernel32.NewProc("CreateWaitableTimerExW")
+	procSetWaitableTimer       = kernel32.NewProc("SetWaitableTimer")
+)
+
+// newPeriodicTimer returns a high-resolution waitable timer that is
+// signalled every period (whole milliseconds).
+func newPeriodicTimer(period time.Duration) (syscall.Handle, error) {
+	const (
+		createWaitableTimerHighResolution = 0x2
+		timerAllAccess                    = 0x1F0003
+	)
+	h, _, err := procCreateWaitableTimerExW.Call(0, 0, createWaitableTimerHighResolution, timerAllAccess)
+	if h == 0 {
+		return 0, err
+	}
+	due := -int64(period / 100) // relative, in 100 ns units
+	if ok, _, err := procSetWaitableTimer.Call(h, uintptr(unsafe.Pointer(&due)), uintptr(period/time.Millisecond), 0, 0, 0); ok == 0 {
+		syscall.CloseHandle(syscall.Handle(h))
+		return 0, err
+	}
+	return syscall.Handle(h), nil
 }
 
 // TestStartClose checks that a backend releases its devices and outputs on
