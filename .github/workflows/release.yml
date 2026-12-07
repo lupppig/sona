@@ -1,0 +1,37 @@
+name: release
+
+# Pushing a tag such as v0.1.0 runs every check, builds the Windows
+# executables and creates a draft GitHub release with them, its checksums
+# and the tag's CHANGELOG section. Publishing the draft stays a human
+# decision. See docs/RELEASING.md.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: cmd/sona/go.sum
+      - name: Check the changelog has a section for the tag
+        run: scripts/release-notes.sh "$TAG" > "$RUNNER_TEMP/notes.md"
+      - run: make check
+      - run: make dist VERSION="$TAG"
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$TAG" dist/*
+          --draft --verify-tag
+          --title "Sona $TAG"
+          --notes-file "$RUNNER_TEMP/notes.md"

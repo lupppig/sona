@@ -1,7 +1,10 @@
 GO ?= go
 DEMO_OUT ?= $(CURDIR)/.demo
+# VERSION is stamped into the app; release builds pass the tag.
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+APP_LDFLAGS = -H=windowsgui -X main.version=$(VERSION)
 
-.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest
+.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist
 
 ## check: everything CI should run
 check: fmt-check vet race cross app-test
@@ -44,11 +47,20 @@ wintest:
 
 ## app: build the Windows desktop app into bin/sona.exe
 app:
-	cd cmd/sona && CGO_ENABLED=0 GOOS=windows $(GO) build -trimpath -ldflags=-H=windowsgui -o ../../bin/sona.exe .
+	cd cmd/sona && CGO_ENABLED=0 GOOS=windows $(GO) build -trimpath -ldflags='$(APP_LDFLAGS)' -o ../../bin/sona.exe .
 
 ## app-test: vet the app for Windows and run its platform-neutral tests here
 app-test:
 	cd cmd/sona && $(GO) vet . && GOOS=windows $(GO) vet . && $(GO) test -count=1 .
+
+## dist: build release executables for amd64 and arm64 into dist/, with checksums
+dist:
+	rm -rf dist && mkdir -p dist
+	cd cmd/sona && for arch in amd64 arm64; do \
+		CGO_ENABLED=0 GOOS=windows GOARCH=$$arch $(GO) build -trimpath -ldflags='$(APP_LDFLAGS)' \
+			-o ../../dist/sona-$(VERSION)-windows-$$arch.exe . || exit 1; \
+	done
+	cd dist && sha256sum *.exe > SHA256SUMS
 
 ## winapptest: run the app's tests on the Windows host (from WSL)
 winapptest:

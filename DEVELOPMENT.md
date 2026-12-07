@@ -24,8 +24,10 @@
 | `make app-test`   | vets the app for Windows and runs its UI tests                                  |
 | `make wintest`    | engine hardware tests on the Windows host (from WSL)                            |
 | `make winapptest` | app tests on the Windows host (from WSL)                                        |
+| `make dist`       | release executables for amd64 and arm64, with checksums, into `dist/`           |
 
-Run `make check` before pushing.
+Run `make check` before pushing. Releases are described in
+[docs/RELEASING.md](docs/RELEASING.md).
 
 ## Layout
 
@@ -38,7 +40,7 @@ platform/wasapi      Windows backend via WASAPI (pure Go COM): output devices,
                      device events, session discovery, process capture,
                      app volume and mute, the application Router
 cmd/sona             the desktop app (own module, Gio): UI, controller, settings
-scripts/             development helpers (wintest.sh)
+scripts/             development helpers (wintest.sh, release-notes.sh)
 examples/offline-mix hardware-free walkthrough rendering to WAV files
 examples/winroute    Windows CLI: list apps and devices, move or capture an app
 docs/                design notes, platform status, SDK guide, ADRs

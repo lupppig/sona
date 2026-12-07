@@ -38,3 +38,4 @@ go.work.sum
 
 # Output of `make app`
 /bin/
+/dist/

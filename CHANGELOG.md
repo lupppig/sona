@@ -1,0 +1,59 @@
+# Changelog
+
+Notable changes to Sona, the engine module (`github.com/lupppig/sona`) and
+the desktop app (`cmd/sona`), which are released together. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0
+the public API may change between minor versions.
+
+## [Unreleased]
+
+First release. Windows only.
+
+### Desktop app
+
+- Lists the applications playing audio, with volume and mute for each.
+- Routes an application to one or more output devices. The first device
+  plays the application itself; further devices play copies.
+- Remembers routes and reapplies them when an application or Sona
+  restarts.
+- Shows output devices, whether they are connected, and what Sona plays on
+  them; diagnostics show each copy's queue, underruns and clock drift.
+- Light and dark themes, following Windows by default, and an option to
+  start at sign-in.
+
+### Engine
+
+- Streams routed to any number of outputs, with per-stream and per-route
+  volume and mute, click-free gain ramps, mixing with clip counting, and
+  per-route sample-rate and mono/stereo conversion.
+- Live streams with prebuffering and clock-drift correction.
+- Routes survive an output being removed and come back when it returns.
+- Events and statistics for streams, routes and devices.
+- No allocations or locks on the render path; no dependencies outside the
+  standard library.
+
+### Windows backend (`platform/wasapi`)
+
+- Plays the engine's outputs on WASAPI devices, opening a device only
+  while something is routed to it.
+- Follows devices being plugged in, removed or changing format. Devices
+  that fail or stop responding are retried with backoff.
+- Lists application audio sessions, sets their volume and mute, moves an
+  application to another device (undocumented interface), and captures an
+  application's audio with process loopback.
+- `Router` combines moving and capturing into one route per application
+  and follows applications across restarts.
+
+### Known limitations
+
+- Windows 10 build 20348 or later, or Windows 11. Verified on Windows 11
+  amd64 only; arm64 builds but is untested, and setting an application's
+  volume is not supported there.
+- Browser tabs can't be routed separately: browsers mix all tabs into one
+  process before Windows sees the audio.
+- The app is not readable by screen readers and has no tray icon.
+- Copies stop when Sona exits; moves persist in Windows.
+- Release executables are not code-signed.
+
+[Unreleased]: https://github.com/lupppig/sona/commits/main
