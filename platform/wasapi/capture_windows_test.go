@@ -8,7 +8,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/lupppig/sona"
 )
@@ -103,9 +102,7 @@ func TestCaptureProcess(t *testing.T) {
 		t.Errorf("%d capture discontinuities", n)
 	}
 
-	if n := setSessionsMuted(t, pid, true); n == 0 {
-		t.Fatal("helper has no sessions to mute")
-	}
+	setSessionsMuted(t, pid, true)
 	time.Sleep(100 * time.Millisecond)
 	rec = recordStream(t, engine, c.Stream(), time.Second)
 	muted := toneLevel(rec[len(rec)/5:], c.Stream().Format(), freq) // skip audio queued before the mute
@@ -117,42 +114,11 @@ func TestCaptureProcess(t *testing.T) {
 	}
 }
 
-func setSessionsMuted(t *testing.T, pid uint32, muted bool) int {
+func setSessionsMuted(t *testing.T, pid uint32, muted bool) {
 	t.Helper()
-	iidISimpleAudioVolume := mustGUID("87CE5498-68D6-44E5-9215-6DA47EF883D8")
-	const volSetMute = 5
-	leave, err := enterMTA()
-	if err != nil {
+	if err := SetProcessMuted(pid, muted); err != nil {
 		t.Fatal(err)
 	}
-	defer leave()
-	en, err := newEnumerator()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release(en)
-	n := 0
-	var mute uintptr
-	if muted {
-		mute = 1
-	}
-	err = eachSession(en, func(_ sona.DeviceID, ctl comObject) error {
-		var sessionPID uint32
-		if err := check("GetProcessId", comCall(ctl, sessGetProcessID, uintptr(unsafe.Pointer(&sessionPID)))); err != nil || sessionPID != pid {
-			return nil
-		}
-		vol, err := queryInterface(ctl, &iidISimpleAudioVolume)
-		if err != nil {
-			return err
-		}
-		defer release(vol)
-		n++
-		return check("ISimpleAudioVolume.SetMute", comCall(vol, volSetMute, mute, 0))
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
 }
 
 func TestCaptureEndsWhenProcessExits(t *testing.T) {

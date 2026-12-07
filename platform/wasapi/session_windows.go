@@ -3,6 +3,9 @@
 package wasapi
 
 import (
+	"fmt"
+	"math"
+	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -12,6 +15,7 @@ import (
 var (
 	iidIAudioSessionManager2 = mustGUID("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")
 	iidIAudioSessionControl2 = mustGUID("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")
+	iidISimpleAudioVolume    = mustGUID("87CE5498-68D6-44E5-9215-6DA47EF883D8")
 
 	procQueryFullProcessImageNameW = kernel32.NewProc("QueryFullProcessImageNameW")
 )
@@ -28,6 +32,11 @@ const (
 	sessGetDisplayName        = 4
 	sessGetProcessID          = 14
 	sessIsSystemSoundsSession = 15
+	// ISimpleAudioVolume
+	volSetMasterVolume = 3
+	volGetMasterVolume = 4
+	volSetMute         = 5
+	volGetMute         = 6
 )
 
 const (
@@ -55,6 +64,10 @@ type Session struct {
 	// Active reports whether the session has a stream running. Inactive
 	// sessions belong to applications that have played audio and may again.
 	Active bool
+	// Volume and Muted are the session's settings in the Windows volume
+	// mixer. Volume is linear in [0, 1].
+	Volume float32
+	Muted  bool
 }
 
 // Sessions returns the application audio sessions on active output
@@ -153,12 +166,95 @@ func describeSession(ctl2 comObject) (s Session, ok bool, err error) {
 	if err := check("IAudioSessionControl.GetDisplayName", comCall(ctl2, sessGetDisplayName, uintptr(unsafe.Pointer(&name)))); err != nil {
 		return Session{}, false, err
 	}
-	return Session{
+	s = Session{
 		ProcessID:   pid,
 		Executable:  processImage(pid),
 		DisplayName: takeCoTaskString(name),
 		Active:      state == audioSessionStateActive,
-	}, true, nil
+	}
+	vol, err := queryInterface(ctl2, &iidISimpleAudioVolume)
+	if err != nil {
+		return Session{}, false, err
+	}
+	defer release(vol)
+	var muted int32
+	if err := check("ISimpleAudioVolume.GetMasterVolume", comCall(vol, volGetMasterVolume, uintptr(unsafe.Pointer(&s.Volume)))); err != nil {
+		return Session{}, false, err
+	}
+	if err := check("ISimpleAudioVolume.GetMute", comCall(vol, volGetMute, uintptr(unsafe.Pointer(&muted)))); err != nil {
+		return Session{}, false, err
+	}
+	s.Muted = muted != 0
+	return s, true, nil
+}
+
+// SetProcessVolume sets the volume of every audio session of process pid,
+// as the Windows volume mixer does: linear, in [0, 1]. Windows remembers it
+// for the application.
+//
+// It is not available on arm64, where Sona cannot yet pass the float
+// argument the interface takes.
+func SetProcessVolume(pid uint32, v float32) error {
+	if v < 0 || v > 1 || v != v {
+		return fmt.Errorf("%w: volume %v out of range [0, 1]", sona.ErrInvalidConfig, v)
+	}
+	if runtime.GOARCH != "amd64" {
+		return fmt.Errorf("wasapi: setting application volume is not supported on %s", runtime.GOARCH)
+	}
+	// ISimpleAudioVolume::SetMasterVolume takes a float by value, which
+	// the x64 convention passes in XMM1. syscall.SyscallN copies its first
+	// four arguments into XMM0-XMM3 as well as the integer registers for
+	// exactly this case, so the float's bits passed as an integer arrive
+	// where the callee reads them.
+	bits := uintptr(math.Float32bits(v))
+	return eachProcessSession(pid, func(vol comObject) error {
+		return check("ISimpleAudioVolume.SetMasterVolume", comCall(vol, volSetMasterVolume, bits, 0))
+	})
+}
+
+// SetProcessMuted mutes or unmutes every audio session of process pid, as
+// the Windows volume mixer does. Windows remembers it for the application.
+func SetProcessMuted(pid uint32, muted bool) error {
+	var b uintptr
+	if muted {
+		b = 1
+	}
+	return eachProcessSession(pid, func(vol comObject) error {
+		return check("ISimpleAudioVolume.SetMute", comCall(vol, volSetMute, b, 0))
+	})
+}
+
+// eachProcessSession calls fn with the ISimpleAudioVolume of every session
+// of pid. It fails if pid has no sessions.
+func eachProcessSession(pid uint32, fn func(vol comObject) error) error {
+	leave, err := enterMTA()
+	if err != nil {
+		return err
+	}
+	defer leave()
+	en, err := newEnumerator()
+	if err != nil {
+		return err
+	}
+	defer release(en)
+	found := false
+	err = eachSession(en, func(_ sona.DeviceID, ctl comObject) error {
+		var sessionPID uint32
+		if err := check("IAudioSessionControl2.GetProcessId", comCall(ctl, sessGetProcessID, uintptr(unsafe.Pointer(&sessionPID)))); err != nil || sessionPID != pid {
+			return nil
+		}
+		vol, err := queryInterface(ctl, &iidISimpleAudioVolume)
+		if err != nil {
+			return err
+		}
+		defer release(vol)
+		found = true
+		return fn(vol)
+	})
+	if err == nil && !found {
+		err = fmt.Errorf("wasapi: process %d has no audio sessions", pid)
+	}
+	return err
 }
 
 // processImage returns the full path of pid's executable, or "" if it
