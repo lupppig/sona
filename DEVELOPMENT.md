@@ -26,7 +26,7 @@
 | `make winapptest` | app tests on the Windows host (from WSL)                                        |
 | `make dist`       | release executables for amd64 and arm64, with checksums, into `dist/`           |
 | `make logo`       | redraws `docs/logo.png` from the logo's definition                              |
-| `make extension`  | copies the browser extension to a Windows folder to load unpacked (from WSL)   |
+| `make extension`  | copies the browser extension to a Windows folder to load unpacked (from WSL)    |
 
 Run `make check` before pushing. Releases are described in
 [docs/RELEASING.md](docs/RELEASING.md).
