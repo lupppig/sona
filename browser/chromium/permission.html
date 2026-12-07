@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sona: allow device access</title>
+<link rel="stylesheet" href="popup.css">
+<body style="width:auto;max-width:520px;margin:40px auto">
+<h1>Allow Sona to choose output devices</h1>
+<p>Browsers only let an extension pick a speaker or headset other than the
+default after it has been granted access to audio devices, which is asked
+for as microphone access. Sona uses it to list and use output devices. It
+never records the microphone: access is requested and released at once.</p>
+<button id="grant">Allow</button>
+<p id="result"></p>
+<script type="module" src="permission.js"></script>
+</body>

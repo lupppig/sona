@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+<h1>Play this tab on</h1>
+<p class="title" id="tab-title"></p>
+<div id="needs-permission" hidden>
+  <p>To choose devices, the browser needs permission to access audio devices,
+     which it grants with microphone access. Sona never records the microphone.</p>
+  <button id="grant">Allow device access</button>
+</div>
+<div id="devices"></div>
+<div class="section" id="controls" hidden>
+  <div class="row">
+    <input type="checkbox" id="mute" title="Mute">
+    <input type="range" id="volume" min="0" max="100" aria-label="Volume">
+  </div>
+  <p class="diag" id="diag"></p>
+</div>
+<div class="section" id="others" hidden>
+  <p class="muted">Other routed tabs</p>
+  <div id="other-list"></div>
+</div>
+<p class="error" id="error"></p>
+<script type="module" src="popup.js"></script>

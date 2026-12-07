@@ -1,0 +1,15 @@
+:root { color-scheme: light dark; --accent: #4f46e5; --muted: #6b7280; --line: #e5e7eb; }
+@media (prefers-color-scheme: dark) { :root { --accent: #8b85ff; --muted: #9ca3af; --line: #374151; } }
+body { font: 13px system-ui, sans-serif; margin: 0; padding: 12px 14px; width: 320px; }
+h1 { font-size: 14px; margin: 0 0 2px; }
+.title { color: var(--muted); margin: 0 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+label.device { display: flex; gap: 8px; align-items: center; padding: 4px 0; cursor: pointer; }
+.row { display: flex; gap: 8px; align-items: center; }
+input[type=range] { flex: 1; accent-color: var(--accent); }
+input[type=checkbox] { accent-color: var(--accent); }
+button { font: inherit; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button.quiet { background: transparent; color: var(--accent); }
+.muted { color: var(--muted); }
+.error { color: #dc2626; }
+.diag { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); }

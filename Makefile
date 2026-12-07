@@ -4,7 +4,7 @@ DEMO_OUT ?= $(CURDIR)/.demo
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 APP_LDFLAGS = -H=windowsgui -X main.version=$(VERSION)
 
-.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist app-resources logo
+.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist app-resources logo extension
 
 ## check: everything CI should run
 check: fmt-check vet race cross app-test
@@ -61,6 +61,13 @@ app-resources:
 ## logo: redraw docs/logo.png from the logo's definition in cmd/sona/internal/logo
 logo:
 	cd cmd/sona && $(GO) run ./internal/genres -version '$(VERSION)' -png ../../docs/logo.png
+	cp docs/logo.png browser/chromium/icon.png
+
+## extension: copy the browser extension to a Windows folder to load unpacked (from WSL)
+extension:
+	@dir=$$(wslpath "$$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')")/sona-dev/extension; \
+	rm -rf "$$dir" && mkdir -p "$$dir" && cp browser/chromium/* "$$dir"/ && \
+	printf 'Load unpacked from: %s\n' "$$(wslpath -w "$$dir")"
 
 ## dist: build release executables for amd64 and arm64 into dist/, with checksums
 dist: app-resources
