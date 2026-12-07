@@ -37,9 +37,12 @@ type snapshot struct {
 
 // levels are peak levels, linear in [0, 1], of applications by key and of
 // devices by ID. Nil maps mean levels can't be read: meters stay dark.
+// Tabs is keyed by tabKey and holds only the tabs of browsers whose
+// extension reports levels; other tabs have no meter.
 type levels struct {
 	Apps    map[string]float32
 	Devices map[string]float32
+	Tabs    map[string]float32
 }
 
 type appView struct {

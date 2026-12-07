@@ -157,6 +157,22 @@ func TestHostAndServer(t *testing.T) {
 		t.Fatalf("server has %+v", b)
 	}
 
+	// Levels are kept for the meters, without calling onChange.
+	if got := srv.TabLevels(b.ID); got != nil {
+		t.Errorf("TabLevels before any report = %v, want nil", got)
+	}
+	before := changes.Load()
+	browser.send(`{"type":"levels","version":1,"levels":{"7":0.5,"8":3}}`)
+	waitFor(t, "the levels", func() bool { return srv.TabLevels(b.ID)[7] == 0.5 })
+	if got := srv.TabLevels(b.ID)[8]; got != 1 {
+		t.Errorf("level above full scale reads %v, want 1", got)
+	}
+	browser.send(`{"type":"levels","version":1,"levels":{"7":0}}`)
+	waitFor(t, "silence", func() bool { _, ok := srv.TabLevels(b.ID)[7]; return !ok })
+	if changes.Load() != before {
+		t.Error("levels called onChange")
+	}
+
 	if err := srv.Send(b.ID, Command{Type: RouteTab, TabID: 7, Devices: []string{"Headset"}}); err != nil {
 		t.Fatal(err)
 	}

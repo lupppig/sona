@@ -388,3 +388,22 @@ func TestBrowserStatus(t *testing.T) {
 		t.Error("connected browser not shown")
 	}
 }
+
+// TestTabLevels checks tabs get a meter only when their browser reports
+// levels.
+func TestTabLevels(t *testing.T) {
+	s := testSnapshot()
+	s.Apps = []appView{{
+		Key: `C:\Brave\brave.exe`, Name: "Brave",
+		Browser: &browserView{ID: 1, Tabs: []tabView{{ID: 7, Title: "Lofi radio", Volume: 1}}},
+	}}
+	h := newHarness(t, s)
+	if got := h.ui.tabLevel(tabKey(1, 7)); got != -1 {
+		t.Errorf("tab level without reports = %g, want -1 (no meter)", got)
+	}
+	h.snap.Levels.Tabs = map[string]float32{tabKey(1, 7): 1}
+	h.frame()
+	if got := h.ui.tabLevel(tabKey(1, 7)); got != 1 {
+		t.Errorf("tab level at full scale = %g, want 1", got)
+	}
+}

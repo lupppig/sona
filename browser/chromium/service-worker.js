@@ -7,7 +7,7 @@
 // service workers. Captures live in the offscreen document and remembered
 // routes in storage.
 
-import { HOST_NAME, parseCommand, stateMessage } from './lib/protocol.js';
+import { HOST_NAME, parseCommand, stateMessage, levelsMessage } from './lib/protocol.js';
 import { siteOf } from './lib/routes.js';
 
 const OFFSCREEN = 'offscreen.html';
@@ -172,6 +172,10 @@ async function handlePopup(msg) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg.target !== 'service-worker') return false;
+  if (msg.type === 'levels') {
+    sona?.postMessage(levelsMessage(msg.levels));
+    return false;
+  }
   if (msg.type === 'ended' || msg.type === 'devices-changed') {
     if (msg.tabId !== undefined) chrome.action.setBadgeText({ tabId: msg.tabId, text: '' }).catch(() => {});
     changed().catch(() => {});

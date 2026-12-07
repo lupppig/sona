@@ -47,7 +47,16 @@ type hostConn struct {
 	conn    net.Conn
 	writeMu sync.Mutex
 	browser Browser // guarded by Server.mu
+	// levels are the tabs' last reported levels and levelsAt when they
+	// came; nil until the extension reports any. Guarded by Server.mu.
+	levels   map[int]float32
+	levelsAt time.Time
 }
+
+// staleLevels is how long reported levels stand. The extension reports
+// 20 times a second while a tab plays, and silence once when it stops; a
+// browser that has stopped reporting is taken to be silent.
+const staleLevels = time.Second
 
 // Listen starts a Server on the Unix socket at path, replacing a stale
 // socket file left by a previous run. onChange is called, from the
@@ -137,6 +146,28 @@ func (s *Server) serve(hc *hostConn) {
 			s.mu.Lock()
 			hc.browser.State = st
 			s.mu.Unlock()
+		case "levels":
+			// Levels come many times a second and change nothing but the
+			// meters, which read them with TabLevels; they don't call
+			// onChange.
+			if head.Version != ProtocolVersion {
+				continue
+			}
+			var m struct{ Levels map[int]float32 }
+			if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
+				s.log.Warn("browser sent malformed levels", "err", err)
+				continue
+			}
+			s.mu.Lock()
+			if hc.levels == nil {
+				hc.levels = map[int]float32{}
+			}
+			for id, l := range m.Levels {
+				hc.levels[id] = max(0, min(1, l))
+			}
+			hc.levelsAt = time.Now()
+			s.mu.Unlock()
+			continue
 		default:
 			continue
 		}
@@ -162,6 +193,29 @@ func (s *Server) Browsers() []Browser {
 		out = append(out, b)
 	}
 	slices.SortFunc(out, func(a, b Browser) int { return a.ID - b.ID })
+	return out
+}
+
+// TabLevels returns the peak levels, linear in [0, 1], of the routed tabs
+// of the browser with the given ID, by tab ID. A tab missing from the map
+// is silent. It returns nil if the browser has never reported levels: an
+// extension older than levels, or one that hasn't played anything yet.
+func (s *Server) TabLevels(id int) map[int]float32 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hc := s.conns[id]
+	if hc == nil || hc.levels == nil {
+		return nil
+	}
+	out := make(map[int]float32, len(hc.levels))
+	if time.Since(hc.levelsAt) > staleLevels {
+		return out
+	}
+	for tab, l := range hc.levels {
+		if l > 0 {
+			out[tab] = l
+		}
+	}
 	return out
 }
 

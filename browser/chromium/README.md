@@ -51,8 +51,8 @@ from the browser first.
 
 The extension does not ask for the "tabs" permission, so it sees a tab's
 title and address only when you open its popup on that tab. It sends the
-Sona app, which runs on the same computer, the title and site of routed
-tabs and the number of other tabs playing. The microphone permission is
+Sona app, which runs on the same computer, the title, site and level of
+routed tabs and the number of other tabs playing. The microphone permission is
 used only to choose output devices; nothing is recorded.
 
 ## Development
@@ -63,7 +63,9 @@ used only to choose output devices; nothing is recorded.
   site, relays to the offscreen document, and talks to the app through
   native messaging (`com.sona.browser`).
 - `offscreen.js`: captures tabs and plays each through one
-  `AudioContext` per chosen device, with a gain node for volume and mute.
+  `AudioContext` per chosen device, with a gain node for volume and mute,
+  and measures each tab's peak level, which it reports to the app 20
+  times a second while the tab plays.
   It uses the `USER_MEDIA` reason, since `AUDIO_PLAYBACK` documents close
   after 30 s of silence.
 - `popup.*`, `permission.*`: the toolbar popup and the one-time

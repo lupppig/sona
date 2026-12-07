@@ -351,7 +351,7 @@ func (u *ui) tabRow(gtx C, s snapshot, cols gridColumns, browserID int, t tabVie
 		})),
 		layout.Rigid(fixedPx(cols.level, func(gtx C) D {
 			// The browser reports no level per tab.
-			return u.levelAndVolume(gtx, r, -1, t.Muted, "Mute tab "+title, "Unmute tab "+title)
+			return u.levelAndVolume(gtx, r, u.tabLevel(tabKey(browserID, t.ID)), t.Muted, "Mute tab "+title, "Unmute tab "+title)
 		})),
 	}
 	for _, d := range s.Devices {
@@ -428,6 +428,15 @@ func (u *ui) level(levels map[string]float32, key string) float32 {
 		return -1
 	}
 	return levels[key]
+}
+
+// tabLevel is a tab's shown level, or -1 if its browser doesn't report
+// levels.
+func (u *ui) tabLevel(key string) float32 {
+	if l, ok := u.appLevels[key]; ok {
+		return l
+	}
+	return -1
 }
 
 // levelAndVolume is a row's meter above its mute key, fader and value.

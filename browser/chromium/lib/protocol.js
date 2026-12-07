@@ -62,3 +62,32 @@ export function stateMessage(browser, tabs, devices, otherAudible) {
     otherAudible,
   };
 }
+
+/** Levels below this are reported as silence. About -80 dBFS. */
+export const SILENCE = 1e-4;
+
+/**
+ * The peak of samples, linear in [0, 1].
+ * @param {Float32Array} samples
+ */
+export function tabPeak(samples) {
+  let peak = 0;
+  for (const s of samples) {
+    const a = Math.abs(s);
+    if (a > peak) peak = a;
+  }
+  return Math.min(1, peak);
+}
+
+/**
+ * The levels message sent to Sona: routed tabs' peaks, linear in [0, 1],
+ * by tab ID. Tabs left out haven't changed from silence.
+ * @param {Record<string, number>} levels
+ */
+export function levelsMessage(levels) {
+  const out = {};
+  for (const [id, l] of Object.entries(levels)) {
+    if (Number.isFinite(l)) out[id] = Math.round(Math.max(0, Math.min(1, l)) * 1e4) / 1e4;
+  }
+  return { type: 'levels', version: PROTOCOL_VERSION, levels: out };
+}

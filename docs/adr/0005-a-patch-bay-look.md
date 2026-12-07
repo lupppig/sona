@@ -39,8 +39,10 @@ The details are in [DESIGN.md](../DESIGN.md).
   click in the right column. With many devices the columns narrow to 100
   dp; beyond what fits, the grid is clipped. A horizontally scrolling grid
   can come when someone has that many outputs.
-- Browser tabs have no level, because the extension doesn't report one;
-  their rows leave the meter out rather than show a dark one.
+- Browser tabs' levels come from the extension, which measures each
+  routed tab and reports its peak 20 times a second while it plays. With
+  an older extension, tab rows leave the meter out rather than show a
+  dark one.
 - Meters redraw the window up to 30 times a second while anything is
   playing, and 8 times a second when all is silent; reading levels takes
   about a millisecond.

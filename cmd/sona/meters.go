@@ -54,9 +54,10 @@ func (m *meterState) update(key string, peak float32, now time.Time) float32 {
 }
 
 // levelsFrame updates every meter for this frame and schedules the next
-// read. It returns the shown levels: apps by key, devices by ID.
+// read. It returns the shown levels: apps and tabs by key, devices by ID.
+// Tabs whose browser doesn't report levels are left out.
 func (u *ui) levelsFrame(gtx C, s snapshot) (apps, devices map[string]float32) {
-	if s.Levels.Apps == nil && s.Levels.Devices == nil {
+	if s.Levels.Apps == nil && s.Levels.Devices == nil && s.Levels.Tabs == nil {
 		return nil, nil
 	}
 	apps = make(map[string]float32, len(s.Apps))
@@ -65,6 +66,10 @@ func (u *ui) levelsFrame(gtx C, s snapshot) (apps, devices map[string]float32) {
 	for _, a := range s.Apps {
 		apps[a.Key] = u.meters.update(a.Key, s.Levels.Apps[a.Key], gtx.Now)
 		moving = moving || apps[a.Key] > 0
+	}
+	for key, peak := range s.Levels.Tabs {
+		apps[key] = u.meters.update(key, peak, gtx.Now)
+		moving = moving || apps[key] > 0
 	}
 	for _, d := range s.Devices {
 		devices[d.ID] = u.meters.update("device "+d.ID, s.Levels.Devices[d.ID], gtx.Now)

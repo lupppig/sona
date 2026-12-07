@@ -154,19 +154,36 @@ func (c *controller) Close() {
 // Levels reads the current peak levels of the applications and devices in
 // s. It takes about a millisecond, so the UI calls it for each frame.
 func (c *controller) Levels(s snapshot) levels {
-	if c.meters == nil {
-		return levels{}
+	var out levels
+	if c.meters != nil {
+		if lv, err := c.meters.Read(); err == nil {
+			out.Apps = make(map[string]float32, len(s.Apps))
+			out.Devices = make(map[string]float32, len(s.Devices))
+			for _, a := range s.Apps {
+				out.Apps[a.Key] = lv.App(a.Key)
+			}
+			for _, d := range s.Devices {
+				out.Devices[d.ID] = lv.Device(sona.DeviceID(d.ID))
+			}
+		}
 	}
-	lv, err := c.meters.Read()
-	if err != nil {
-		return levels{}
-	}
-	out := levels{Apps: make(map[string]float32, len(s.Apps)), Devices: make(map[string]float32, len(s.Devices))}
-	for _, a := range s.Apps {
-		out.Apps[a.Key] = lv.App(a.Key)
-	}
-	for _, d := range s.Devices {
-		out.Devices[d.ID] = lv.Device(sona.DeviceID(d.ID))
+	if c.browsers != nil {
+		for _, a := range s.Apps {
+			b := a.Browser
+			if b == nil {
+				continue
+			}
+			tl := c.browsers.TabLevels(b.ID)
+			if tl == nil {
+				continue
+			}
+			if out.Tabs == nil {
+				out.Tabs = map[string]float32{}
+			}
+			for _, t := range b.Tabs {
+				out.Tabs[tabKey(b.ID, t.ID)] = tl[t.ID]
+			}
+		}
 	}
 	return out
 }

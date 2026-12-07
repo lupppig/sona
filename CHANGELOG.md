@@ -28,8 +28,8 @@ First release. Windows only.
   start at sign-in.
 - An icon, and version information that names the app "Sona" in Windows.
 - Shows browser tabs routed with Sona's browser extension under their
-  browser, with their own devices, volume and mute, and whether the
-  extension is connected (Settings > Browser tabs).
+  browser, with their own devices, level, volume and mute, and whether
+  the extension is connected (Settings > Browser tabs).
 - A per-user MSI installer, with a Start menu entry; uninstalling removes
   Sona's registrations with Windows.
 

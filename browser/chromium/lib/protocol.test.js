@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCommand, stateMessage, PROTOCOL_VERSION } from './protocol.js';
+import { parseCommand, stateMessage, levelsMessage, tabPeak, PROTOCOL_VERSION } from './protocol.js';
 
 test('parseCommand accepts valid commands', () => {
   assert.deepEqual(parseCommand({ type: 'route', tabId: 4, devices: ['A', 'B', 'A'] }), { type: 'route', tabId: 4, devices: ['A', 'B'] });
@@ -35,5 +35,17 @@ test('stateMessage names devices', () => {
     type: 'state', version: PROTOCOL_VERSION, browser: 'Brave',
     tabs: [{ tabId: 7, title: 'Song', site: 'youtube.com', volume: 0.5, muted: false, devices: ['Speakers'], error: '' }],
     devices: ['Speakers'], otherAudible: 2,
+  });
+});
+
+test('tabPeak finds the largest magnitude', () => {
+  assert.equal(tabPeak(new Float32Array([0.1, -0.5, 0.25])), 0.5);
+  assert.equal(tabPeak(new Float32Array([])), 0);
+  assert.equal(tabPeak(new Float32Array([1.5])), 1);
+});
+
+test('levelsMessage clamps and rounds levels', () => {
+  assert.deepEqual(levelsMessage({ 3: 0.123456, 4: 2, 5: -1, 6: NaN }), {
+    type: 'levels', version: PROTOCOL_VERSION, levels: { 3: 0.1235, 4: 1, 5: 0 },
   });
 });

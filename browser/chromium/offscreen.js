@@ -4,9 +4,10 @@
 // so nothing plays twice.
 
 import { outputDevices, resolveDevices, clampVolume } from './lib/routes.js';
+import { tabPeak, SILENCE } from './lib/protocol.js';
 
 /**
- * @typedef {{ctx: AudioContext, gain: GainNode}} Output
+ * @typedef {{ctx: AudioContext, gain: GainNode, analyser: AnalyserNode}} Output
  * @typedef {{title: string, site: string, stream: MediaStream, volume: number, muted: boolean, error: string, outputs: Map<string, Output>}} Tab
  */
 
@@ -21,9 +22,14 @@ async function addOutput(tab, sinkId) {
   const ctx = new AudioContext({ sinkId, latencyHint: 'interactive' });
   const gain = ctx.createGain();
   gain.gain.value = tab.muted ? 0 : tab.volume;
-  ctx.createMediaStreamSource(tab.stream).connect(gain).connect(ctx.destination);
+  const source = ctx.createMediaStreamSource(tab.stream);
+  source.connect(gain).connect(ctx.destination);
+  // Taps the tab before its volume, for the level Sona shows.
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048;
+  source.connect(analyser);
   if (ctx.state !== 'running') await ctx.resume();
-  tab.outputs.set(sinkId, { ctx, gain });
+  tab.outputs.set(sinkId, { ctx, gain, analyser });
 }
 
 /** Plays tab on the wanted devices ({id?, label}), and no others. */
@@ -100,6 +106,40 @@ function state() {
   }
   return { tabs: out };
 }
+
+// --- Levels -------------------------------------------------------------------
+
+const LEVEL_INTERVAL_MS = 50;
+const samples = new Float32Array(2048);
+/** Tabs whose last reported level wasn't silence. */
+const loud = new Set();
+
+/** The tab's peak since the last read, after its volume and mute. */
+function level(tab) {
+  const out = tab.outputs.values().next().value;
+  if (!out || tab.muted) return 0;
+  out.analyser.getFloatTimeDomainData(samples);
+  return tabPeak(samples) * tab.volume;
+}
+
+// Reports levels 20 times a second while a routed tab plays. Silence is
+// reported once, so a quiet browser sends nothing.
+setInterval(() => {
+  const levels = {};
+  let send = false;
+  for (const [tabId, tab] of tabs) {
+    const l = level(tab);
+    if (l < SILENCE && !loud.has(tabId)) continue;
+    levels[tabId] = l;
+    send = true;
+    if (l < SILENCE) loud.delete(tabId);
+    else loud.add(tabId);
+  }
+  for (const tabId of loud) {
+    if (!tabs.has(tabId)) loud.delete(tabId);
+  }
+  if (send) chrome.runtime.sendMessage({ target: 'service-worker', type: 'levels', levels }).catch(() => {});
+}, LEVEL_INTERVAL_MS);
 
 async function handle(msg) {
   switch (msg.type) {
