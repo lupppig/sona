@@ -72,6 +72,8 @@ hardware tests in `platform/wasapi` check the following:
 - **Levels:** a process that starts playing after `Meters` was created
   gets a level within a second, its session's peak reads its tone's
   amplitude (0.1000 for 0.1), and it reads 0 once the process exits.
+  A device with nothing else playing on it reads the level of a tone
+  played there alone (0.1002 for 0.1), and 0 once it stops.
 
 Not yet tested: arm64, Bluetooth devices, exclusive mode (not implemented),
 and behaviour under heavy system load.

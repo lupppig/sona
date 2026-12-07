@@ -98,7 +98,8 @@ silence. The session and capture tests start the test binary a second
 time as a separate process (`SONA_TONE_HELPER`) that plays a quiet tone
 for the test to discover and capture. One capture test mutes that
 process's session in the Windows volume mixer and unmutes it afterwards;
-Windows remembers the setting for `wasapi.test.exe`.
+Windows remembers the setting for `wasapi.test.exe`. The device meter test plays
+a quiet tone on the first output with nothing playing on it.
 
 Tests that check a tone has left a device listen to everything that
 device plays. They use an off-note frequency so music elsewhere doesn't
