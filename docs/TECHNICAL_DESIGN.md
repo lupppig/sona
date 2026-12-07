@@ -1,6 +1,6 @@
 # Sona technical design
 
-Status: Stage 4 (desktop app). Sections marked **planned** describe
+Status: Stage 5 (hardening). Sections marked **planned** describe
 intended design that has no code yet.
 
 ## Goals
@@ -131,6 +131,14 @@ WASAPI only while `Output.Routed` reports a route. An open render stream
 keeps the device awake and stops Windows from sleeping. The backend opens
 the device as soon as a stream is routed to it, and closes it 3 s after
 the last route goes, so brief route changes don't reopen it.
+
+A device that fails is handled like one that left, then retried. Failures
+include errors when opening, errors while playing, and 4 s without a
+request for audio (some drivers stall rather than report an error). The
+first retry is immediate, since a failure is often a format change; after
+that the delay doubles from 0.5 s up to 30 s. A device that plays for
+10 s counts as recovered. The backend also re-reads the device list every
+10 s, so a lost notification delays a change rather than hiding it.
 
 ## Performance targets
 

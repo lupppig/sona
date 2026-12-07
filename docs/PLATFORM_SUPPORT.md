@@ -5,7 +5,7 @@ Statuses: **Supported** (implemented and tested on real hardware),
 tests exist, but the behaviour has not been exercised on real hardware),
 **Unsupported** (the platform does not allow it), **Not yet implemented**.
 
-Last updated during Stage 4. The Windows backend (`platform/wasapi`) plays
+Last updated during Stage 5. The Windows backend (`platform/wasapi`) plays
 to output devices, follows device changes, lists application audio
 sessions, sets their volume and mute, moves applications to other devices
 and captures individual applications. Its `Router` combines moving and
@@ -72,10 +72,21 @@ Not yet tested: arm64, Bluetooth devices, exclusive mode (not implemented),
 and behaviour under heavy system load.
 
 ² Devices are opened when they appear and closed when they disappear or
-change format, driven by `IMMNotificationClient`. Automated hardware tests
-cover starting and stopping the backend and calling the notification
-callbacks the way Windows does. Unplugging and replugging a device
-(`TestHotPlug`, interactive) has not been run yet.
+change format, driven by `IMMNotificationClient`. A device that fails to
+open, fails while playing, or goes 4 s without asking for audio is closed
+and retried with backoff (immediately, then 0.5 s, 1 s, … up to 30 s). The
+device list is also re-read every 10 s in case a notification is missed.
+Automated hardware tests cover:
+- starting and stopping the backend, and calling the notification
+  callbacks the way Windows does;
+- recovery from injected open failures on a real device, with the
+  expected backoff (`TestDeviceRetriesAfterFailure`);
+- detection of a device that stops asking for audio
+  (`TestStalledDeviceIsDetected`).
+
+Not yet tested: physically unplugging and replugging a device
+(`TestHotPlug`, interactive), Bluetooth disconnects, sleep and resume, and
+restarting the Windows audio service.
 
 ³ Captures a process and its child processes, converted by Windows to
 48 kHz stereo by default. Capture is a copy: the application still plays

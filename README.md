@@ -15,7 +15,7 @@ The project has two parts:
 
 ## Status
 
-Early development (Stage 4 of 5). What works today:
+Early development (Stage 5 of 5: hardening). What works today:
 
 - The engine: streams, routing to multiple outputs, per-stream and
   per-route volume and mute with click-free ramps, sample-rate conversion,
