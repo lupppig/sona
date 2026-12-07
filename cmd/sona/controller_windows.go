@@ -171,19 +171,27 @@ func (c *controller) Levels(s snapshot) levels {
 	return out
 }
 
-// icon returns the icon of executable exe, loading it the first time.
+// icon returns the icon of executable exe, or nil while it loads or if it
+// has none. Reading icons touches the disk, so the first request starts a
+// load in the background and a later refresh picks the result up; it never
+// delays a refresh.
 func (c *controller) icon(exe string) image.Image {
 	c.iconsMu.Lock()
 	defer c.iconsMu.Unlock()
 	if img, ok := c.icons[exe]; ok {
 		return img
 	}
-	img, err := appicon.Load(exe, iconSize)
-	if err != nil {
-		img = nil // shown as the app's initial
-	}
-	c.icons[exe] = img
-	return img
+	c.icons[exe] = nil // loading
+	go func() {
+		img, err := appicon.Load(exe, iconSize)
+		if err != nil {
+			return // shown as the app's initial
+		}
+		c.iconsMu.Lock()
+		c.icons[exe] = img
+		c.iconsMu.Unlock()
+	}()
+	return nil
 }
 
 func (c *controller) refresher() {
