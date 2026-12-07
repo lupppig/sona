@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -418,4 +419,63 @@ func fitSine(x []float32, channels int, freq, rate float64) (amp, residualDB flo
 		res, sig = res+d*d, sig+fit*fit
 	}
 	return math.Hypot(a, b), 10 * math.Log10(res/sig)
+}
+
+// TestIdleDevicesAreClosed checks through Windows that the backend only
+// has a stream open on a device while something is routed to it.
+func TestIdleDevicesAreClosed(t *testing.T) {
+	requireHardware(t)
+	dev := defaultDevice(t)
+	engine, err := sona.New(sona.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	backend, err := Start(engine, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+
+	activeOn := func() []sona.DeviceID {
+		sessions, err := Sessions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var on []sona.DeviceID
+		for _, s := range sessions {
+			if s.ProcessID == uint32(os.Getpid()) && s.Active {
+				on = append(on, s.Device)
+			}
+		}
+		return on
+	}
+	time.Sleep(200 * time.Millisecond)
+	if on := activeOn(); len(on) != 0 {
+		t.Fatalf("with nothing routed, streams are open on %v", on)
+	}
+
+	stream, err := engine.OpenStream(sona.StreamConfig{Name: "s", Format: dev.Format})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := time.Now()
+	if err := stream.SetOutputs(dev.ID); err != nil {
+		t.Fatal(err)
+	}
+	for !slices.Equal(activeOn(), []sona.DeviceID{dev.ID}) {
+		if time.Since(opened) > time.Second {
+			t.Fatalf("routed device not opened within 1 s; streams open on %v", activeOn())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Logf("device opened %v after routing", time.Since(opened).Round(time.Millisecond))
+
+	if err := stream.SetOutputs(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(idleGrace + time.Second)
+	if on := activeOn(); len(on) != 0 {
+		t.Fatalf("%v after unrouting, streams are still open on %v", idleGrace+time.Second, on)
+	}
 }

@@ -34,9 +34,22 @@ type Options struct {
 // device typically fires several state and property changes at once.
 const reconcileDelay = 100 * time.Millisecond
 
+// idleGrace is how long a device keeps playing silence after its last
+// route is removed before it is closed. It avoids reopening the device when
+// a route is replaced, as when a stream moves between devices.
+const idleGrace = 3 * time.Second
+
+// errIdle ends a render loop whose output has had no routes for idleGrace.
+var errIdle = errors.New("wasapi: output idle")
+
 // Backend plays an engine's outputs on Windows audio devices. Each active
 // output device becomes a sona.Output whose ID is the endpoint ID, rendered
 // by a dedicated thread registered with MMCSS.
+//
+// A device is only open while streams are routed to it. Idle devices are
+// closed, so Sona doesn't keep the audio engine busy or stop the computer
+// sleeping by playing silence. Routing a stream to an idle device opens it
+// within a few milliseconds; a live stream's prebuffering covers the gap.
 //
 // The backend follows device changes. When a device appears it is opened.
 // When one disappears or changes format its output is closed, which keeps
@@ -49,6 +62,7 @@ type Backend struct {
 	changed     chan struct{} // capacity 1: a pending reconcile request
 	stopWatcher chan struct{}
 	watcherDone chan struct{}
+	unsubscribe func() // ends the engine event subscription
 
 	mu      sync.Mutex
 	closed  bool
@@ -61,14 +75,20 @@ type player struct {
 	output *sona.Output
 	stop   atomic.Bool
 	done   chan struct{}
+	poke   chan struct{} // capacity 1: routes may have changed, or stop
 
 	mu     sync.Mutex
 	stream *audioStream // non-nil while open; guarded by mu
 }
 
-// wake unblocks the render loop so it notices stop. The mutex keeps it
-// from signalling an event handle the render thread is closing.
+// wake unblocks the player, whether it is rendering or idle, so it
+// notices stop or new routes. The mutex keeps it from signalling an event
+// handle the render thread is closing.
 func (p *player) wake() {
+	select {
+	case p.poke <- struct{}{}:
+	default:
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.stream != nil {
@@ -76,7 +96,25 @@ func (p *player) wake() {
 	}
 }
 
-// Start opens every active output device, adds it to engine and begins
+// waitRouted blocks while the output has no routes. It returns false if
+// the player is stopped meanwhile. Route changes poke it; the timeout is a
+// fallback in case an engine event was dropped.
+func (p *player) waitRouted() bool {
+	for {
+		if p.stop.Load() {
+			return false
+		}
+		if p.output.Routed() {
+			return true
+		}
+		select {
+		case <-p.poke:
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// Start adds every active output device to engine as an output and begins
 // following device changes. Devices that fail to open are logged and
 // skipped; Start fails only if devices can't be enumerated or watched.
 func Start(engine *sona.Engine, opts Options) (*Backend, error) {
@@ -99,12 +137,31 @@ func Start(engine *sona.Engine, opts Options) (*Backend, error) {
 		watcherDone:    make(chan struct{}),
 		players:        make(map[sona.DeviceID]*player),
 	}
+	events, unsubscribe := engine.Subscribe(64)
+	b.unsubscribe = unsubscribe
+	go b.forwardRouteChanges(events)
 	ready := make(chan error, 1)
 	go b.watch(ready)
 	if err := <-ready; err != nil {
+		unsubscribe()
 		return nil, err
 	}
 	return b, nil
+}
+
+// forwardRouteChanges wakes idle players when routes change, so a device
+// opens as soon as a stream is routed to it.
+func (b *Backend) forwardRouteChanges(events <-chan sona.Event) {
+	for ev := range events {
+		if ev.Kind != sona.EventRoutesChanged && ev.Kind != sona.EventDeviceAdded {
+			continue
+		}
+		b.mu.Lock()
+		for _, p := range b.players {
+			p.wake()
+		}
+		b.mu.Unlock()
+	}
 }
 
 // signal requests a reconcile without blocking. Requests made while one is
@@ -241,7 +298,7 @@ func (b *Backend) open(d Device) error {
 	if err != nil {
 		return err
 	}
-	p := &player{device: d, output: out, done: make(chan struct{})}
+	p := &player{device: d, output: out, done: make(chan struct{}), poke: make(chan struct{}, 1)}
 	ready := make(chan error, 1)
 	go b.run(p, ready)
 	if err := <-ready; err != nil {
@@ -249,11 +306,13 @@ func (b *Backend) open(d Device) error {
 		return err
 	}
 	b.players[d.ID] = p
-	b.log.Info("output device opened", "device", d.Name, "id", d.ID, "format", d.Format)
+	b.log.Info("output device added", "device", d.Name, "id", d.ID, "format", d.Format)
 	return nil
 }
 
-// run owns the device for its whole life on one locked OS thread.
+// run owns the device for its whole life on one locked OS thread. It
+// first checks that the device opens in the expected format, which is
+// what open reports, and then plays it whenever it has routes.
 func (b *Backend) run(p *player, ready chan<- error) {
 	defer close(p.done)
 	leave, err := enterMTA()
@@ -264,9 +323,40 @@ func (b *Backend) run(p *player, ready chan<- error) {
 	defer leave()
 
 	s, err := openDeviceStream(p.device.ID, b.bufferDuration)
+	if err == nil && s.format != p.device.Format {
+		// The mix format changed between enumeration and opening.
+		err = fmt.Errorf("wasapi: device format changed to %v", s.format)
+	}
+	if s != nil {
+		s.close()
+	}
+	ready <- err
 	if err != nil {
-		ready <- err
 		return
+	}
+
+	revert := enterProAudio()
+	defer revert()
+	for p.waitRouted() {
+		err := b.play(p)
+		switch {
+		case err == nil:
+			return // stopped
+		case errors.Is(err, errIdle):
+			b.log.Debug("output device idle", "device", p.device.Name)
+		default:
+			b.lost(p, err)
+			return
+		}
+	}
+}
+
+// play opens the device and renders until the player is stopped (nil),
+// the output goes idle (errIdle) or the device fails.
+func (b *Backend) play(p *player) error {
+	s, err := openDeviceStream(p.device.ID, b.bufferDuration)
+	if err != nil {
+		return err
 	}
 	p.mu.Lock()
 	p.stream = s
@@ -278,28 +368,17 @@ func (b *Backend) run(p *player, ready chan<- error) {
 		s.close()
 	}()
 	if s.format != p.device.Format {
-		// The mix format changed between enumeration and opening.
-		ready <- fmt.Errorf("wasapi: device format changed to %v", s.format)
-		return
+		return fmt.Errorf("wasapi: device format changed to %v", s.format)
 	}
-	revert := enterProAudio()
-	defer revert()
-
 	// Start with a buffer of silence so the first period isn't an
 	// underrun while the loop gets going.
 	if err := fillSilence(s); err != nil {
-		ready <- err
-		return
+		return err
 	}
 	if err := s.start(); err != nil {
-		ready <- err
-		return
+		return err
 	}
-	ready <- nil
-
-	if err := renderLoop(s, p.output, &p.stop); err != nil {
-		b.lost(p, err)
-	}
+	return renderLoop(s, p.output, &p.stop)
 }
 
 func openDeviceStream(id sona.DeviceID, bufferDuration time.Duration) (*audioStream, error) {
@@ -327,10 +406,19 @@ func fillSilence(s *audioStream) error {
 	return s.releaseRender(n, true)
 }
 
-// renderLoop fills the device buffer each period until stop is set or the
-// device fails. It does not allocate.
+// renderLoop fills the device buffer each period until stop is set, the
+// output has had no routes for idleGrace, or the device fails. It does not
+// allocate.
 func renderLoop(s *audioStream, out *sona.Output, stop *atomic.Bool) error {
+	var idleSince time.Time
 	for !stop.Load() {
+		if out.Routed() {
+			idleSince = time.Time{}
+		} else if now := time.Now(); idleSince.IsZero() {
+			idleSince = now
+		} else if now.Sub(idleSince) > idleGrace {
+			return errIdle
+		}
 		// The timeout only bounds how long a stalled device can delay
 		// noticing stop; a healthy device signals every period.
 		if ev, _ := syscall.WaitForSingleObject(s.event, 2000); ev == waitTimeout {
@@ -398,6 +486,7 @@ func (b *Backend) Close() error {
 	// Stop the watcher first so no reconcile opens devices behind us.
 	close(b.stopWatcher)
 	<-b.watcherDone
+	b.unsubscribe()
 
 	b.mu.Lock()
 	players := b.players

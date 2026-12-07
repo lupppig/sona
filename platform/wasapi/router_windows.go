@@ -174,6 +174,14 @@ func (r *Router) SetRoute(executable string, devices ...sona.DeviceID) error {
 		return sona.ErrClosed
 	}
 	if len(devices) == 0 {
+		// A route restored from RouterOptions may have been applied by an
+		// earlier Router; make sure the setting is cleared once the
+		// application runs, even if this Router never applied it.
+		if old, ok := r.routes[key]; ok {
+			if _, applied := r.applied[key]; !applied {
+				r.applied[key] = old[0]
+			}
+		}
 		delete(r.routes, key)
 	} else {
 		r.routes[key] = slices.Clone(devices)
