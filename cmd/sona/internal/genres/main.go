@@ -3,7 +3,7 @@
 // which go build links into sona.exe. make app and make dist run it; the
 // files are build outputs and not committed.
 //
-//	go run ./internal/genres -version v0.1.0 [-out .] [-png logo.png]
+//	go run ./internal/genres -version v0.1.0 [-out .] [-png logo.png] [-ico sona.ico]
 package main
 
 import (
@@ -29,6 +29,7 @@ func main() {
 	version := flag.String("version", "dev", "version `text`, such as v0.1.0; its leading numbers become the file version")
 	out := flag.String("out", ".", "output `directory` for the .syso files")
 	pngPath := flag.String("png", "", "also write the logo at 256 pixels to this PNG `file`")
+	icoPath := flag.String("ico", "", "also write the icon to this .ico `file`, for the installer")
 	flag.Parse()
 	log.SetFlags(0)
 
@@ -50,6 +51,15 @@ func main() {
 			log.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(*out, fmt.Sprintf("rsrc_windows_%s.syso", arch)), obj, 0o644); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if *icoPath != "" {
+		ico, err := winres.ICO(images)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := os.WriteFile(*icoPath, ico, 0o644); err != nil {
 			log.Fatal(err)
 		}
 	}

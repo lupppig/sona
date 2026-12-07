@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
+	"image/png"
 	"testing"
 	"unicode/utf16"
 )
@@ -129,4 +130,50 @@ func utf16le(s string) []byte {
 		b = binary.LittleEndian.AppendUint16(b, c)
 	}
 	return b
+}
+
+// TestICO reads an .ico file back: its directory must point at each image,
+// the 256-pixel one stored as PNG and the others as DIBs.
+func TestICO(t *testing.T) {
+	images := testImages()
+	ico, err := ICO(images)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if typ, n := binary.LittleEndian.Uint16(ico[2:]), binary.LittleEndian.Uint16(ico[4:]); typ != 1 || int(n) != len(images) {
+		t.Fatalf("ICONDIR type %d count %d, want 1 and %d", typ, n, len(images))
+	}
+	end := 6 + 16*len(images)
+	for i, img := range images {
+		e := ico[6+16*i:]
+		size := img.Bounds().Dx()
+		if w := int(e[0]); w != size%256 {
+			t.Errorf("image %d: width byte %d, want %d", i, w, size%256)
+		}
+		n, off := binary.LittleEndian.Uint32(e[8:]), binary.LittleEndian.Uint32(e[12:])
+		if int(off) != end {
+			t.Errorf("image %d at offset %d, want %d (right after the previous one)", i, off, end)
+		}
+		end = int(off + n)
+		if end > len(ico) {
+			t.Fatalf("image %d runs past the end of the file", i)
+		}
+		data := ico[off:end]
+		if size == 256 {
+			if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+				t.Errorf("256-pixel image isn't a PNG: %v", err)
+			}
+		} else if h := int32(binary.LittleEndian.Uint32(data[8:])); binary.LittleEndian.Uint32(data) != 40 || h != int32(2*size) {
+			t.Errorf("image %d: not a DIB of height %d (color and mask)", i, 2*size)
+		}
+	}
+	if end != len(ico) {
+		t.Errorf("%d bytes after the last image", len(ico)-end)
+	}
+	if _, err := ICO(nil); err == nil {
+		t.Error("icon without images accepted")
+	}
+	if _, err := ICO([]image.Image{image.NewNRGBA(image.Rect(0, 0, 300, 300))}); err == nil {
+		t.Error("image larger than 256 pixels accepted")
+	}
 }

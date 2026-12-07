@@ -12,6 +12,7 @@ package winres
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -57,24 +58,20 @@ func Object(arch Arch, images []image.Image, v Version) ([]byte, error) {
 		return nil, fmt.Errorf("winres: unsupported architecture %q", arch)
 	}
 
+	data, err := iconImages(images)
+	if err != nil {
+		return nil, err
+	}
 	var res []resource
 	group := new(bytes.Buffer)
 	put(group, uint16(0), uint16(1), uint16(len(images))) // ICONDIR: reserved, type icon, count
-	for i, img := range images {
-		size := img.Bounds().Dx()
-		if size != img.Bounds().Dy() || size < 1 || size > 256 {
-			return nil, fmt.Errorf("winres: icon image %v is not a square of at most 256 pixels", img.Bounds())
-		}
-		data, err := iconImage(img)
-		if err != nil {
-			return nil, err
-		}
+	for i, d := range data {
 		id := uint16(i + 1)
-		res = append(res, resource{typ: rtIcon, id: id, data: data})
-		dim := uint8(size % 256) // 0 means 256
+		res = append(res, resource{typ: rtIcon, id: id, data: d})
+		dim := uint8(images[i].Bounds().Dx() % 256) // 0 means 256
 		// GRPICONDIRENTRY: width, height, colors, reserved, planes,
 		// bit count, size, resource ID.
-		put(group, dim, dim, uint8(0), uint8(0), uint16(1), uint16(32), uint32(len(data)), id)
+		put(group, dim, dim, uint8(0), uint8(0), uint16(1), uint16(32), uint32(len(d)), id)
 	}
 	res = append(res,
 		resource{typ: rtGroupIcon, id: 1, data: group.Bytes()},
@@ -82,6 +79,50 @@ func Object(arch Arch, images []image.Image, v Version) ([]byte, error) {
 	)
 	section, relocs := resourceSection(res)
 	return coffObject(machine, reloc, section, relocs), nil
+}
+
+// ICO returns an .ico file of images (square, one per size, at most 256
+// pixels), for places that take an icon file rather than an executable,
+// such as an installer's entry in Windows' list of installed apps.
+func ICO(images []image.Image) ([]byte, error) {
+	data, err := iconImages(images)
+	if err != nil {
+		return nil, err
+	}
+	b := new(bytes.Buffer)
+	put(b, uint16(0), uint16(1), uint16(len(images))) // ICONDIR: reserved, type icon, count
+	offset := 6 + 16*len(images)
+	for i, d := range data {
+		dim := uint8(images[i].Bounds().Dx() % 256) // 0 means 256
+		// ICONDIRENTRY: width, height, colors, reserved, planes, bit
+		// count, size, offset of the image in the file.
+		put(b, dim, dim, uint8(0), uint8(0), uint16(1), uint16(32), uint32(len(d)), uint32(offset))
+		offset += len(d)
+	}
+	for _, d := range data {
+		b.Write(d)
+	}
+	return b.Bytes(), nil
+}
+
+// iconImages checks and encodes each image of an icon.
+func iconImages(images []image.Image) ([][]byte, error) {
+	if len(images) == 0 {
+		return nil, errors.New("winres: an icon needs at least one image")
+	}
+	var data [][]byte
+	for _, img := range images {
+		size := img.Bounds().Dx()
+		if size != img.Bounds().Dy() || size < 1 || size > 256 {
+			return nil, fmt.Errorf("winres: icon image %v is not a square of at most 256 pixels", img.Bounds())
+		}
+		d, err := iconImage(img)
+		if err != nil {
+			return nil, err
+		}
+		data = append(data, d)
+	}
+	return data, nil
 }
 
 type resource struct {
