@@ -10,6 +10,7 @@ package wasapi
 // guarantee.
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"syscall"
@@ -95,10 +96,11 @@ func check(op string, hr uintptr) error {
 	return nil
 }
 
-// isHRESULT reports whether err is a COM failure with the given code.
+// isHRESULT reports whether err is, or wraps, a COM failure with the given
+// code.
 func isHRESULT(err error, hr uint32) bool {
-	e, ok := err.(*hresultError)
-	return ok && e.hr == hr
+	var e *hresultError
+	return errors.As(err, &e) && e.hr == hr
 }
 
 // comObject is a pointer to a COM interface: memory owned by COM whose
