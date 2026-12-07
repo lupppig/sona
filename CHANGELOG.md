@@ -21,6 +21,7 @@ First release. Windows only.
   them; diagnostics show each copy's queue, underruns and clock drift.
 - Light and dark themes, following Windows by default, and an option to
   start at sign-in.
+- An icon, and version information that names the app "Sona" in Windows.
 
 ### Engine
 

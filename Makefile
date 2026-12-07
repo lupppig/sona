@@ -4,7 +4,7 @@ DEMO_OUT ?= $(CURDIR)/.demo
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 APP_LDFLAGS = -H=windowsgui -X main.version=$(VERSION)
 
-.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist
+.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest dist app-resources logo
 
 ## check: everything CI should run
 check: fmt-check vet race cross app-test
@@ -46,15 +46,24 @@ wintest:
 # of UI dependencies; these targets build and test it.
 
 ## app: build the Windows desktop app into bin/sona.exe
-app:
+app: app-resources
 	cd cmd/sona && CGO_ENABLED=0 GOOS=windows $(GO) build -trimpath -ldflags='$(APP_LDFLAGS)' -o ../../bin/sona.exe .
 
 ## app-test: vet the app for Windows and run its platform-neutral tests here
 app-test:
-	cd cmd/sona && $(GO) vet . && GOOS=windows $(GO) vet . && $(GO) test -count=1 .
+	cd cmd/sona && $(GO) vet ./... && GOOS=windows $(GO) vet ./... && $(GO) test -count=1 ./...
+
+# app-resources: the icon and version information linked into sona.exe
+# (cmd/sona/rsrc_windows_*.syso, generated, not committed)
+app-resources:
+	cd cmd/sona && $(GO) run ./internal/genres -version '$(VERSION)'
+
+## logo: redraw docs/logo.png from the logo's definition in cmd/sona/internal/logo
+logo:
+	cd cmd/sona && $(GO) run ./internal/genres -version '$(VERSION)' -png ../../docs/logo.png
 
 ## dist: build release executables for amd64 and arm64 into dist/, with checksums
-dist:
+dist: app-resources
 	rm -rf dist && mkdir -p dist
 	cd cmd/sona && for arch in amd64 arm64; do \
 		CGO_ENABLED=0 GOOS=windows GOARCH=$$arch $(GO) build -trimpath -ldflags='$(APP_LDFLAGS)' \

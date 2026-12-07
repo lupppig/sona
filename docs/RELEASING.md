@@ -40,8 +40,6 @@ public API; patch versions don't.
   warns on first run until they gain reputation. Signing needs a
   certificate (for example Azure Trusted Signing or an OV code-signing
   certificate) and a signing step in the workflow.
-- **Icon and version resource.** The executable has no icon or Windows
-  version information yet; the window uses the default icon.
 - **Installer.** Releases are standalone executables. Sona keeps its
   settings in `%APPDATA%\Sona` and its log in `%LOCALAPPDATA%\Sona`; to
   remove it, delete the executable and those folders, and turn off "Start

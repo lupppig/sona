@@ -59,7 +59,7 @@ jobs:
         with:
           go-version: stable
           cache-dependency-path: cmd/sona/go.sum
-      - run: go vet .
-      - run: go test -count=1 .
+      - run: go vet ./...
+      - run: go test -count=1 ./...
       - if: runner.os == 'Windows'
         run: go build -ldflags=-H=windowsgui -o sona.exe .

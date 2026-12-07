@@ -25,6 +25,7 @@
 | `make wintest`    | engine hardware tests on the Windows host (from WSL)                            |
 | `make winapptest` | app tests on the Windows host (from WSL)                                        |
 | `make dist`       | release executables for amd64 and arm64, with checksums, into `dist/`           |
+| `make logo`       | redraws `docs/logo.png` from the logo's definition                              |
 
 Run `make check` before pushing. Releases are described in
 [docs/RELEASING.md](docs/RELEASING.md).
@@ -40,6 +41,8 @@ platform/wasapi      Windows backend via WASAPI (pure Go COM): output devices,
                      device events, session discovery, process capture,
                      app volume and mute, the application Router
 cmd/sona             the desktop app (own module, Gio): UI, controller, settings
+cmd/sona/internal    the logo, drawn in code, and the Windows icon and version
+                     resource generator that make app runs (genres, winres)
 scripts/             development helpers (wintest.sh, release-notes.sh)
 examples/offline-mix hardware-free walkthrough rendering to WAV files
 examples/winroute    Windows CLI: list apps and devices, move or capture an app

@@ -1,3 +1,5 @@
+<img src="docs/logo.png" alt="" width="96" align="right">
+
 # Sona
 
 Sona is an open-source audio routing engine written in Go. The goal is to give
