@@ -179,6 +179,32 @@ remembers it after Sona exits, so clear it when the user removes the
 route. It relies on an undocumented Windows interface. See
 `docs/PLATFORM_SUPPORT.md` for what was verified.
 
+`SetProcessVolume` and `SetProcessMuted` change an application's level in
+the Windows volume mixer. Windows remembers them for the application.
+
+Most programs want `Router`, which does all of this per application
+rather than per process. A route is an ordered list of devices: the
+application moves to the first, and is captured and copied to the
+others. The Router follows the application across restarts and applies
+a route when it next plays:
+
+```go
+router, err := wasapi.NewRouter(engine, wasapi.RouterOptions{Routes: saved})
+if err != nil {
+	return err
+}
+defer router.Close()
+
+for _, app := range router.Apps() {
+	fmt.Println(app.Name, app.Executable, app.Playing, app.Route, app.Err)
+}
+err = router.SetRoute(`C:\Program Files\Spotify\Spotify.exe`, headphonesID, speakersID)
+saved = router.Routes() // persist these yourself
+```
+
+`SetRoute` with no devices sends the application back to the Windows
+default. `Close` ends the copies but leaves moves in place.
+
 ## Events and diagnostics
 
 ```go

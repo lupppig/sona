@@ -10,11 +10,12 @@ The project has two parts:
 
 - **Sona Engine**: an embeddable Go library (this module) for routing,
   mixing and controlling audio streams.
-- **Sona Application**: a desktop app built on the engine. *Not started.*
+- **Sona Application**: a desktop app built on the engine (`cmd/sona`,
+  Windows). Early, but usable.
 
 ## Status
 
-Early development (Stage 3 of 5). What works today:
+Early development (Stage 4 of 5). What works today:
 
 - The engine: streams, routing to multiple outputs, per-stream and
   per-route volume and mute with click-free ramps, sample-rate conversion,
@@ -31,10 +32,16 @@ Early development (Stage 3 of 5). What works today:
   loopback) into a stream that can be routed like any other, for example
   to several devices at once. `examples/winroute` does all three from the
   command line.
+- A desktop app for Windows (`make app` builds `bin/sona.exe`). It lists
+  the applications playing audio, with volume, mute and a choice of
+  devices for each: the first device plays the app itself, any further
+  ones play copies. Routes are remembered. It also shows the output
+  devices and has light and dark themes and an option to start at
+  sign-in.
 
-What does not exist yet: other operating systems and the desktop
-application. Moving applications relies on an undocumented Windows
-interface. See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) for
+What does not exist yet: other operating systems, a system tray icon,
+and screen-reader support in the app. Moving applications relies on an
+undocumented Windows interface. See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) for
 the exact matrix. Windows is the first platform target.
 
 ## Quick look

@@ -5,10 +5,11 @@ Statuses: **Supported** (implemented and tested on real hardware),
 tests exist, but the behaviour has not been exercised on real hardware),
 **Unsupported** (the platform does not allow it), **Not yet implemented**.
 
-Last updated during Stage 3. The Windows backend (`platform/wasapi`) plays
+Last updated during Stage 4. The Windows backend (`platform/wasapi`) plays
 to output devices, follows device changes, lists application audio
-sessions, moves applications to other devices and captures individual
-applications.
+sessions, sets their volume and mute, moves applications to other devices
+and captures individual applications. Its `Router` combines moving and
+capturing into one route per application, which the desktop app uses.
 
 ## Engine (all platforms)
 
@@ -42,6 +43,9 @@ any operating-system audio integration exists.
 | List apps playing audio             | Supported¹                      | Not yet implemented                    | Not yet implemented                              | Unsupported                           |
 | Capture another app's audio         | Supported¹ ³ (WASAPI process loopback) | Not yet implemented (Core Audio process taps, 14.2+, user permission) | Not yet implemented (AudioPlaybackCapture; needs MediaProjection consent, and apps can opt out) | Unsupported                           |
 | Move another app's output to a different device | Supported¹ ⁴ (undocumented interface) | Not yet implemented | Unsupported                                      | Unsupported                           |
+| Another app's volume and mute       | Supported¹ ⁵ (amd64 only for volume) | Not yet implemented              | Unsupported                                      | Unsupported                           |
+| Route an app to several devices, following restarts | Supported¹ ⁶ (`Router`) | Not yet implemented                  | Not yet implemented                              | Unsupported                           |
+| Desktop app                         | Partially supported⁷            | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
 | SDK streams from apps embedding Sona | Supported (engine level)       | Supported (engine level)               | Not yet implemented (needs bindings)             | Not yet implemented (needs bindings)  |
 
 The platform notes in parentheses describe what the OS offers according to
@@ -96,4 +100,30 @@ that plays on the default device:
 - processes that have not used audio yet are refused.
 
 Moving real applications such as Spotify has not been tested; use
-`examples/winroute` to try it.
+`examples/winroute` or the desktop app to try it.
+
+⁵ Sets the volume and mute of every audio session of the process through
+`ISimpleAudioVolume`, as the Windows volume mixer does, and Windows
+remembers them for the application. Setting the volume passes a float
+argument, which Go's Windows system-call path supports on amd64 only.
+On arm64, `SetProcessVolume` returns an error, and mute works.
+
+⁶ For a route to devices A, B, …, the `Router` moves the application to A
+and captures it to the others. It checks every second for new processes,
+so it follows the application across restarts. A route set while the
+application isn't running is applied when it next plays. Captures stop
+when the program running the `Router` exits; moves persist in Windows.
+`TestRouter` verifies moving, copying, following a restart and clearing
+with the helper process. The backend opens an output device only while
+a stream is routed to it, and closes it 3 s after the last route goes,
+so an idle Sona doesn't keep devices open (`TestIdleDevicesAreClosed`).
+
+⁷ `cmd/sona`, Windows only (amd64 and arm64 build; arm64 has not been run).
+Automated tests click through the UI with synthetic mouse and keyboard
+input, drive its controller against the real `Router`, and render every
+page offscreen in both themes. Known gaps:
+- Screen readers can't read it: Gio doesn't expose its accessibility tree
+  to Windows UI Automation (see ADR 0003). Keyboard navigation works.
+- No system tray icon. Starting at sign-in starts the window minimized.
+- Using it with real applications such as Spotify, rather than the test
+  helper, has not been tested yet.

@@ -5,17 +5,25 @@
 - Go 1.22 or newer. The module declares `go 1.22` so projects embedding Sona
   aren't forced onto a newer toolchain; don't use newer language or library
   features without raising it deliberately.
+- The desktop app (`cmd/sona`) is a separate module that needs Go 1.24
+  or newer, because Gio does. Its `replace` directive points at the
+  engine in this repository, so engine changes are picked up directly.
+  See ADR 0003.
 - No C toolchain. The engine is pure Go. Platform backends that need cgo will
   be isolated behind build tags so the core stays `CGO_ENABLED=0`-buildable.
 
 ## Common tasks
 
-| Command        | What it does                                                         |
-| -------------- | -------------------------------------------------------------------- |
-| `make check`   | gofmt check, `go vet`, tests with `-race`, cross-compile all targets |
-| `make test`    | tests without the race detector                                      |
-| `make bench`   | benchmarks with allocation counts                                    |
-| `make example` | renders the offline-mix demo into `.demo/`                           |
+| Command           | What it does                                                                    |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `make check`      | gofmt check, `go vet`, tests with `-race`, cross-compile all targets, app tests |
+| `make test`       | tests without the race detector                                                 |
+| `make bench`      | benchmarks with allocation counts                                               |
+| `make example`    | renders the offline-mix demo into `.demo/`                                      |
+| `make app`        | builds the desktop app into `bin/sona.exe`                                      |
+| `make app-test`   | vets the app for Windows and runs its UI tests                                  |
+| `make wintest`    | engine hardware tests on the Windows host (from WSL)                            |
+| `make winapptest` | app tests on the Windows host (from WSL)                                        |
 
 Run `make check` before pushing.
 
@@ -27,7 +35,9 @@ internal/buffer      SPSC ring buffer used for every route queue
 internal/dsp         allocation-free mixing, gain ramps, clamping, resampling
 internal/clock       drift controller for queues between clock domains
 platform/wasapi      Windows backend via WASAPI (pure Go COM): output devices,
-                     device events, session discovery, process capture
+                     device events, session discovery, process capture,
+                     app volume and mute, the application Router
+cmd/sona             the desktop app (own module, Gio): UI, controller, settings
 scripts/             development helpers (wintest.sh)
 examples/offline-mix hardware-free walkthrough rendering to WAV files
 examples/winroute    Windows CLI: list apps and devices, move or capture an app
@@ -77,7 +87,29 @@ process's session in the Windows volume mixer and unmutes it afterwards;
 Windows remembers the setting for `wasapi.test.exe`.
 
 `TestHotPlug` is interactive and needs `SONA_HW_HOTPLUG=1`: unplug an
-output device while it runs and plug it back in. On native Windows, run `go test` in `platform/wasapi` with
+output device while it runs and plug it back in.
+
+`TestRouter` routes the helper process through `Router`: moves it, copies
+it to a second device, follows it across a restart and clears the route.
+It needs at least two output devices.
+
+### The desktop app's tests
+
+The UI tests in `cmd/sona` run on any OS without a window. They lay out
+a snapshot, find controls through Gio's semantic tree and click them with
+synthetic pointer and keyboard input. On Windows, run them with
+
+```sh
+make winapptest   # or: scripts/wintest.sh ./cmd/sona -test.v
+```
+
+This adds `TestControllerPersistsRoutes`, which saves a route for an
+executable that isn't running and leaves Windows' settings unchanged. It
+also adds `TestRenderPages`, which renders every page in both themes
+offscreen. Set `SONA_UI_SNAPSHOTS` to a Windows directory to keep the
+PNGs for review.
+
+On native Windows, run `go test` in `platform/wasapi` with
 `SONA_HW_TEST=1` set.
 
 ## Benchmarks

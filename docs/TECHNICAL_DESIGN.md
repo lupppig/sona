@@ -1,6 +1,6 @@
 # Sona technical design
 
-Status: Stage 3 (Windows integration). Sections marked **planned** describe
+Status: Stage 4 (desktop app). Sections marked **planned** describe
 intended design that has no code yet.
 
 ## Goals
@@ -123,8 +123,14 @@ want, and `Stats` reports it as `Connected: false`. When an output with the
 same `DeviceID` is added, wants are re-attached with their volume, mute and
 counters preserved. If the returning device has a format the stream can't be
 converted to, the route stays disconnected and a warning is logged. This is
-the mechanism the Windows backend will use for Bluetooth disconnects, keyed
-by the stable WASAPI endpoint ID.
+the mechanism the Windows backend uses for device removal, keyed by the
+stable WASAPI endpoint ID.
+
+The Windows backend adds every device as an output but opens it in
+WASAPI only while `Output.Routed` reports a route. An open render stream
+keeps the device awake and stops Windows from sleeping. The backend opens
+the device as soon as a stream is routed to it, and closes it 3 s after
+the last route goes, so brief route changes don't reopen it.
 
 ## Performance targets
 
@@ -181,8 +187,8 @@ hardware before choosing:
 
 Sona uses option 2 for "send app X to device Y" and capture where it must
 process or duplicate audio (one app on two devices, effects, mixing with
-SDK streams). The planned application router will expose both through one
-routing call and report which mechanism is in use.
+SDK streams). `wasapi.Router` exposes both through one routing call; see
+*Routing applications* below.
 
 **Clock drift.** A captured stream is clocked by its source device and
 rendered on another device's clock. Even nominally identical 48 kHz clocks
@@ -260,8 +266,8 @@ a live stream:
   shows in the route's underrun count.
 - **Lifetime**: the capture owns its stream and closes it when it ends;
   closing the stream from outside ends the capture. Re-capturing an
-  application after it restarts (it gets a new PID) is the job of the
-  planned capture manager, keyed by application identity.
+  application after it restarts (it gets a new PID) is the `Router`'s job,
+  keyed by executable.
 - **Feedback guard**: capturing Sona's own process is refused, since routing
   that capture back to a device would loop.
 
@@ -292,6 +298,45 @@ Behaviour measured on build 22000 (`policy_windows_test.go`):
   decides whether to reopen. Applications that open a specific device
   rather than the default are not affected at all.
 
+### Routing applications
+
+`wasapi.Router` takes routes keyed by executable path: an ordered device
+list per application. For a route [A, B, …] it moves the application to A
+with `SetAppOutput` and captures it to the rest with `CaptureProcess`. An
+empty route clears the per-application default. A route can't be
+represented by moving alone, because moving changes where the application
+plays, and only one device can be the destination.
+
+The Router reconciles instead of reacting to events. Every poll (1 s) it
+lists sessions, groups them by executable (lower-cased, since Windows
+paths are case-insensitive) and compares the result with the routes. It
+moves applications it hasn't moved yet, starts captures for new processes
+and ends captures that are no longer wanted. This is how it follows
+restarts, routes set before an application has played, and devices that
+come back. Errors are kept per application, reported through `App.Err`,
+and retried on the next poll.
+
+The Router ignores Sona's own process. Closing it ends its captures but
+leaves moves in place, because they are the user's settings. The desktop
+app saves the routes and passes them back to `NewRouter` on the next
+start.
+
+### The desktop app
+
+`cmd/sona` is a separate module built with Gio ([ADR 0003](adr/0003-desktop-app-with-gio-in-its-own-module.md)).
+It has three layers:
+
+- **UI** (`ui.go`, `theme.go`): platform-neutral. Each frame lays out an
+  immutable `snapshot` and reports user input through the `actions`
+  interface. It holds only presentation state, such as the page and a
+  slider being dragged.
+- **Controller** (`controller_windows.go`): owns the engine, the backend
+  and the Router. It rebuilds the snapshot every 500 ms and after each
+  action. Actions run on one worker goroutine, so the window never waits
+  on COM. Volume changes are coalesced while a slider moves.
+- **Settings** (`config.go`): JSON in `%APPDATA%\Sona\config.json`, written
+  atomically. A damaged file is kept and reported rather than overwritten.
+
 ### macOS, Android, iOS
 
 Not started. Known constraints that shape the design:
@@ -310,8 +355,4 @@ See [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md) for status.
 | Component            | Responsibility                                                     | Stage |
 | -------------------- | ------------------------------------------------------------------ | ----- |
 | timestamps           | per-buffer capture/presentation times, end-to-end latency          | 3     |
-| application router   | one routing call per app: move when possible, capture to duplicate | 4     |
-| capture manager      | follows applications across restarts; remembered captures          | 4     |
-| config persistence   | remembered routes keyed by application identity                    | 4     |
 | C ABI (`bindings/c`) | `c-shared` library for non-Go hosts                                | 5     |
-| desktop app          | consumer UI on the public API; framework choice to be documented   | 4     |
