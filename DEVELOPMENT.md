@@ -26,6 +26,8 @@ Run `make check` before pushing.
 internal/buffer      SPSC ring buffer used for every route queue
 internal/dsp         allocation-free mixing, gain ramps, clamping, resampling
 internal/clock       drift controller for queues between clock domains
+platform/wasapi      Windows backend: output devices via WASAPI (pure Go COM)
+scripts/             development helpers (wintest.sh)
 examples/offline-mix hardware-free walkthrough rendering to WAV files
 docs/                design notes, platform status, SDK guide, ADRs
 ```
@@ -52,6 +54,22 @@ so they are deterministic and need no audio devices. They do not prove that a
 platform backend works. A backend is only described as supported in
 `docs/PLATFORM_SUPPORT.md` after it has been exercised on real hardware, and
 that document records what was tested.
+
+### Windows hardware tests from WSL
+
+`platform/wasapi` has tests that use real audio devices. They are skipped
+unless `SONA_HW_TEST` is set. Under WSL on a Windows machine, run them with:
+
+```sh
+make wintest   # or: scripts/wintest.sh ./platform/wasapi -test.v
+```
+
+The script cross-compiles the test binary into
+`%LOCALAPPDATA%\sona-dev` (override with `SONA_WIN_DIR`) and runs it on the
+Windows host. The playback test briefly plays a quiet 1 kHz tone on the
+default output device. The live-stream test plays about 20 seconds of
+silence. On native Windows, run `go test` in `platform/wasapi` with
+`SONA_HW_TEST=1` set.
 
 ## Benchmarks
 

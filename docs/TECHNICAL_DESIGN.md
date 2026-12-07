@@ -195,10 +195,37 @@ arrival and removal, and render calls fail with `AUDCLNT_E_DEVICE_INVALIDATED`
 when a device disappears mid-stream. Both map onto `Output.Close` and
 `AddOutput` with the same endpoint ID.
 
-**Go and COM.** WASAPI is COM. It can be called from Go without cgo through
-`syscall`/`golang.org/x/sys/windows` vtable calls. This keeps the
-no-cgo property but needs careful handling of COM apartments and OS-thread
-affinity. Dependency choice is deferred to Stage 3.
+**Go and COM.** `platform/wasapi` calls COM vtables through the standard
+library's `syscall` package, so it adds no dependency and needs no cgo.
+Choices that matter:
+
+- **Threading:** every goroutine that touches COM locks its OS thread and
+  joins the multithreaded apartment. Each output device is owned by one
+  such goroutine for its whole life: open, render loop, close. The render
+  thread registers with MMCSS ("Pro Audio").
+- **Shared mode:** streams are opened at the device's mix rate and channel
+  count as float32, with `AUTOCONVERTPCM` as a fallback, so Windows normally
+  converts nothing. The engine's per-route resampler handles streams at
+  other rates.
+- **Hot-path calls:** per-period calls (`GetCurrentPadding`, `GetBuffer`,
+  `ReleaseBuffer`) call `syscall.SyscallN` directly. Their out-parameters
+  live in a heap-allocated struct, which keeps them allocation-free (a test
+  checks this on hardware). The variadic `comCall` helper is
+  `go:uintptrescapes` and allocates, so it is used only for control-plane
+  calls.
+- **Device loss:** when a device fails with `AUDCLNT_E_DEVICE_INVALIDATED`,
+  its render loop ends and its `sona.Output` is closed, which keeps routes
+  to it requested. Re-adding the device when it returns needs endpoint
+  notifications, which are not implemented yet.
+- **Loopback level:** loopback capture of a device with hardware volume
+  measured the played level exactly (0.0997 for a 0.1 tone) with the
+  endpoint at -3.7 dB. This confirms that loopback taps the mix before
+  hardware volume.
+- **Real device clocks:** a live stream paced by the system clock settled
+  within about 6 s on the USB speaker. It then held its queue with a
+  correction within about ±50 ppm and no underruns. A first attempt that
+  wrote one block per `time.Ticker` tick lost audio whenever a tick was
+  dropped. Producers must pace by elapsed time, not by tick count.
 
 ### macOS, Android, iOS
 
@@ -218,7 +245,7 @@ See [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md) for status.
 | Component            | Responsibility                                                     | Stage |
 | -------------------- | ------------------------------------------------------------------ | ----- |
 | timestamps           | per-buffer capture/presentation times, end-to-end latency          | 3     |
-| `platform/windows`   | device enumeration, render outputs, process loopback, notifications | 3     |
+| `platform/wasapi`    | endpoint notifications, process loopback capture, session discovery | 3     |
 | capture manager      | turns platform capture sessions into streams                       | 3     |
 | config persistence   | remembered routes keyed by application identity                    | 4     |
 | C ABI (`bindings/c`) | `c-shared` library for non-Go hosts                                | 5     |
