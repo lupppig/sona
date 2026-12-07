@@ -65,6 +65,24 @@ func meanToneLevel(t *testing.T, id sona.DeviceID, freq float64) float64 {
 	return sum / float64(len(levels))
 }
 
+// absentFreq is the tone frequency of tests that check a tone is absent
+// from a device. Those tests listen to the device's whole output, which
+// includes anything else playing there, such as music the tests can't
+// stop. Musical notes (440, 523 Hz…) can measure 0.03 in music; this
+// frequency is high and falls between G7 and G♯7, where music measured
+// below 0.003.
+const absentFreq = 3271.0
+
+// requireQuietAt skips the test if device id already plays enough at freq
+// to hide whether the helper's tone is absent.
+func requireQuietAt(t *testing.T, d Device, freq float64) {
+	t.Helper()
+	if l := meanToneLevel(t, d.ID, freq); l > helperAmplitude/40 {
+		t.Skipf("%s is playing other audio measuring %.4f at %.0f Hz, too loud to tell "+
+			"whether the test tone is absent; stop playback there and rerun", d.Name, l, freq)
+	}
+}
+
 // TestAppOutputRoundTrip sets a preference through one process and checks
 // it reads back, including through another process of the same executable.
 func TestAppOutputRoundTrip(t *testing.T) {
@@ -122,7 +140,8 @@ func TestAppOutputMovesNewStream(t *testing.T) {
 	}
 	first.Process.Kill()
 
-	const freq = 523.0
+	const freq = absentFreq
+	requireQuietAt(t, def, freq)
 	helper := startDefaultToneProcess(t, freq)
 	helper.play(t)
 	time.Sleep(200 * time.Millisecond)
@@ -159,7 +178,8 @@ func TestAppOutputMovesPlayingStream(t *testing.T) {
 	requireHardware(t)
 	def, other := defaultDevice(t), otherDevice(t)
 	withAppOutputCleared(t)
-	const freq = 587.0
+	const freq = absentFreq
+	requireQuietAt(t, def, freq)
 	helper := startDefaultToneProcess(t, freq)
 	helper.play(t)
 	time.Sleep(200 * time.Millisecond)

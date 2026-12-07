@@ -47,7 +47,8 @@ func TestRouter(t *testing.T) {
 	}
 	defer backend.Close()
 
-	const freq = 466.0
+	const freq = absentFreq
+	requireQuietAt(t, def, freq)
 	helper := startDefaultToneProcess(t, freq)
 	helper.play(t)
 	router, err := NewRouter(engine, RouterOptions{Logger: log, PollInterval: 200 * time.Millisecond})

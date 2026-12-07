@@ -88,6 +88,11 @@ for the test to discover and capture. One capture test mutes that
 process's session in the Windows volume mixer and unmutes it afterwards;
 Windows remembers the setting for `wasapi.test.exe`.
 
+Tests that check a tone has left a device listen to everything that
+device plays. They use an off-note frequency so music elsewhere doesn't
+interfere, and skip, saying why, if other audio on the default device is
+still loud there. For a full run, pause other playback first.
+
 `TestHotPlug` is interactive and needs `SONA_HW_HOTPLUG=1`: unplug an
 output device while it runs and plug it back in.
 
