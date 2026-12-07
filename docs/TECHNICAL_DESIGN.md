@@ -361,6 +361,11 @@ It has three layers:
   on COM. Volume changes are coalesced while a slider moves.
 - **Settings** (`config.go`): JSON in `%APPDATA%\Sona\config.json`, written
   atomically. A damaged file is kept and reported rather than overwritten.
+- **Application icons** (`internal/appicon`): extracted from each
+  executable with `SHDefExtractIconW` at the size shown, and read with
+  `GetIconInfo` and `GetDIBits`. Icon bitmaps carry straight alpha; icons
+  without alpha get their transparency from the mask. Extraction reads the
+  file, so the UI should cache icons per executable.
 
 ### macOS, Android, iOS
 

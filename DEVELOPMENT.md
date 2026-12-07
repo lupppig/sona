@@ -44,7 +44,8 @@ platform/wasapi      Windows backend via WASAPI (pure Go COM): output devices,
                      app volume and mute, peak meters, the application Router
 cmd/sona             the desktop app (own module, Gio): UI, controller, settings
 cmd/sona/internal    the logo, drawn in code, and the Windows icon and version
-                     resource generator that make app runs (genres, winres)
+                     resource generator that make app runs (genres, winres);
+                     applications' icons read from their executables (appicon)
 browser/chromium     browser extension for routing tabs (JavaScript; see its README)
 scripts/             development helpers (wintest.sh, release-notes.sh)
 examples/offline-mix hardware-free walkthrough rendering to WAV files
