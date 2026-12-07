@@ -48,9 +48,11 @@ var (
 func newNotificationClient(changed func()) *notificationClient {
 	notifyVtblOnce.Do(func() {
 		notifyVtbl = &notificationVtbl{
-			queryInterface: syscall.NewCallback(notifyQueryInterface),
-			addRef:         syscall.NewCallback(notifyAddRefRelease),
-			release:        syscall.NewCallback(notifyAddRefRelease),
+			queryInterface: syscall.NewCallback(func(this uintptr, riid *guid, ppv *uintptr) uintptr {
+				return staticQueryInterface(this, riid, ppv, &iidIMMNotificationClient)
+			}),
+			addRef:  syscall.NewCallback(staticAddRefRelease),
+			release: syscall.NewCallback(staticAddRefRelease),
 			// All five notifications mean "the device set may have
 			// changed"; the backend re-reads the full state rather than
 			// interpreting each event.
@@ -72,18 +74,27 @@ func newNotificationClient(changed func()) *notificationClient {
 // longer holds c.
 func (c *notificationClient) forget() { clients.Delete(uintptr(unsafe.Pointer(c))) }
 
-func notifyQueryInterface(this uintptr, riid *guid, ppv *uintptr) uintptr {
-	if *riid == iidIUnknown || *riid == iidIMMNotificationClient {
+// staticQueryInterface implements QueryInterface for a Go-owned COM object
+// that implements IUnknown and the interfaces in iids.
+func staticQueryInterface(this uintptr, riid *guid, ppv *uintptr, iids ...*guid) uintptr {
+	if *riid == iidIUnknown {
 		*ppv = this
 		return 0
+	}
+	for _, iid := range iids {
+		if *riid == *iid {
+			*ppv = this
+			return 0
+		}
 	}
 	*ppv = 0
 	return eNoInterface
 }
 
-// notifyAddRefRelease returns a constant count: the Go owner, not COM,
-// decides when the object dies.
-func notifyAddRefRelease(this uintptr) uintptr { return 1 }
+// staticAddRefRelease implements AddRef and Release for a Go-owned COM
+// object. It returns a constant count: the Go owner, not COM, decides when
+// the object dies.
+func staticAddRefRelease(this uintptr) uintptr { return 1 }
 
 func notifyChanged(this uintptr) uintptr {
 	if c, ok := clients.Load(this); ok {

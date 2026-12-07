@@ -93,22 +93,30 @@ func openLoopbackStream(dev comObject, bufferDuration time.Duration) (*audioStre
 	return openStream(dev, iidIAudioCaptureClient, streamFlagsLoopback, bufferDuration)
 }
 
-func openStream(dev comObject, serviceIID guid, flags uint32, bufferDuration time.Duration) (_ *audioStream, err error) {
-	s := &audioStream{}
+func openStream(dev comObject, serviceIID guid, flags uint32, bufferDuration time.Duration) (*audioStream, error) {
+	client, err := activateAudioClient(dev)
+	if err != nil {
+		return nil, err
+	}
+	mix, err := mixFormat(client)
+	if err != nil {
+		release(client)
+		return nil, err
+	}
+	format := sona.Format{SampleRate: int(mix.SamplesPerSec), Channels: int(mix.Channels)}
+	return initStream(client, format, mix.ChannelMask, serviceIID, flags, bufferDuration)
+}
+
+// initStream initializes client for float32 in format and gets its render
+// or capture service. It takes ownership of client, releasing it on error.
+func initStream(client comObject, format sona.Format, channelMask uint32, serviceIID guid, flags uint32, bufferDuration time.Duration) (_ *audioStream, err error) {
+	s := &audioStream{client: client, format: format}
 	defer func() {
 		if err != nil {
 			s.close()
 		}
 	}()
-	if s.client, err = activateAudioClient(dev); err != nil {
-		return nil, err
-	}
-	mix, err := mixFormat(s.client)
-	if err != nil {
-		return nil, err
-	}
-	s.format = sona.Format{SampleRate: int(mix.SamplesPerSec), Channels: int(mix.Channels)}
-	wfx := float32Format(s.format.SampleRate, s.format.Channels, mix.ChannelMask)
+	wfx := float32Format(format.SampleRate, format.Channels, channelMask)
 
 	hns := uintptr(bufferDuration / 100) // REFERENCE_TIME is in 100 ns units
 	flags |= streamFlagsAutoConvertPCM | streamFlagsSrcDefaultQuality
