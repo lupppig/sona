@@ -40,7 +40,9 @@ func TestControllerPersistsRoutes(t *testing.T) {
 
 	waitFor := func(what string, ok func(config) bool) {
 		t.Helper()
-		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		// A ceiling, not a target: the first run of a new test binary
+		// can take seconds to start, while Windows scans it.
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 			if cfg, err := loadConfig(path); err == nil && ok(cfg) {
 				return
 			}
