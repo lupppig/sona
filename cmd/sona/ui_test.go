@@ -303,3 +303,88 @@ func TestBrowserIntegrationSwitch(t *testing.T) {
 		t.Fatalf("switch requested %+v", c)
 	}
 }
+
+func TestShortDeviceName(t *testing.T) {
+	for in, want := range map[string]string{
+		"Speakers (Logi USB Headset)":           "Logi USB Headset",
+		"Speakers / Headphones (Realtek Audio)": "Realtek Audio",
+		"Headphones":                            "Headphones",
+		"Odd ()":                                "Odd ()",
+	} {
+		if got := shortDeviceName(in); got != want {
+			t.Errorf("shortDeviceName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAppSummary(t *testing.T) {
+	s := testSnapshot()
+	for _, c := range []struct {
+		a    appView
+		want string
+	}{
+		{appView{Playing: true, PlayingOn: []string{"Speakers"}}, "Windows default · Speakers"},
+		{appView{}, "Idle"},
+		{appView{Playing: true, Route: []string{"{hp}"}}, "→ Headphones"},
+		{appView{Playing: true, Route: []string{"{hp}", "{spk}"}}, "→ Headphones +1 copy"},
+		{appView{Route: []string{"{hp}"}}, "→ Headphones · idle"},
+		{appView{Playing: true, Muted: true, Route: []string{"{hp}"}}, "Muted"},
+	} {
+		if got := appSummary(s, c.a); got != c.want {
+			t.Errorf("appSummary(%+v) = %q, want %q", c.a, got, c.want)
+		}
+	}
+}
+
+func TestPageByName(t *testing.T) {
+	for name, want := range map[string]page{"apps": pageApps, "Outputs": pageOutputs, "devices": pageOutputs, "SETTINGS": pageSettings} {
+		if got, ok := pageByName(name); !ok || got != want {
+			t.Errorf("pageByName(%q) = %v, %v", name, got, ok)
+		}
+	}
+	if _, ok := pageByName("mixer"); ok {
+		t.Error("unknown page accepted")
+	}
+}
+
+// TestSettingsDiagnostics checks the diagnostics buttons and the report:
+// it names outputs, apps and copies, but not tab titles.
+func TestSettingsDiagnostics(t *testing.T) {
+	s := testSnapshot()
+	s.Version = "v0.1.0"
+	s.Apps = append(s.Apps, appView{Key: `C:\b\brave.exe`, Name: "Brave", Browser: &browserView{ID: 1, Tabs: []tabView{{ID: 1, Title: "Private title"}}}})
+	s.Streams = []streamView{{Name: "chrome.exe", Routes: []routeView{{Device: "{hp}", Connected: true, Buffered: 480, DriftPPM: 12}}}}
+	h := newHarness(t, s)
+	h.click("Settings")
+	// The diagnostics are at the end of the page.
+	h.ui.list.Position = layout.Position{First: 100}
+	h.frame()
+	h.click("Open log folder")
+	if c := h.lastCall(); c.name != "logs" {
+		t.Fatalf("Open log folder requested %+v", c)
+	}
+	report := diagnosticsText(s)
+	for _, want := range []string{"Sona v0.1.0", "Speakers: connected", "Spotify:", "chrome.exe → Headphones", "1 tab routed"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report lacks %q:\n%s", want, report)
+		}
+	}
+	if strings.Contains(report, "Private title") {
+		t.Error("report includes a tab's title")
+	}
+}
+
+func TestBrowserStatus(t *testing.T) {
+	s := testSnapshot()
+	s.BrowserSupported, s.BrowserIntegration = true, true
+	h := newHarness(t, s)
+	h.click("Settings")
+	if !h.has("WAITING FOR A BROWSER") {
+		t.Error("no waiting status without a connected browser")
+	}
+	h.snap.Apps = append(h.snap.Apps, appView{Key: `C:\b\brave.exe`, Name: "Brave", Browser: &browserView{ID: 1}})
+	h.frame()
+	if !h.has("CONNECTED") || !h.has("BRAVE · 0 TABS ROUTED") {
+		t.Error("connected browser not shown")
+	}
+}

@@ -244,7 +244,7 @@ func (u *ui) appRow(gtx C, s snapshot, cols gridColumns, a appView) D {
 	children := []layout.FlexChild{
 		layout.Rigid(fixedPx(cols.source, func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx C) D { return th.appTile(gtx, nil, a.Name, 32) }),
+				layout.Rigid(func(gtx C) D { return th.appTile(gtx, u.iconOp(a), a.Name, 32) }),
 				layout.Flexed(1, func(gtx C) D {
 					return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx C) D {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -265,7 +265,7 @@ func (u *ui) appRow(gtx C, s snapshot, cols gridColumns, a appView) D {
 			if a.Detached {
 				return D{}
 			}
-			return u.levelAndVolume(gtx, r, 0, a.Muted, "Mute "+a.Name, "Unmute "+a.Name)
+			return u.levelAndVolume(gtx, r, u.level(u.appLevels, a.Key), a.Muted, "Mute "+a.Name, "Unmute "+a.Name)
 		})),
 	}
 	for _, d := range s.Devices {
@@ -350,7 +350,8 @@ func (u *ui) tabRow(gtx C, s snapshot, cols gridColumns, browserID int, t tabVie
 			})
 		})),
 		layout.Rigid(fixedPx(cols.level, func(gtx C) D {
-			return u.levelAndVolume(gtx, r, 0, t.Muted, "Mute tab "+title, "Unmute tab "+title)
+			// The browser reports no level per tab.
+			return u.levelAndVolume(gtx, r, -1, t.Muted, "Mute tab "+title, "Unmute tab "+title)
 		})),
 	}
 	for _, d := range s.Devices {
@@ -420,10 +421,20 @@ func (u *ui) gridRow(gtx C, pad unit.Dp, cells []layout.FlexChild, errText strin
 	)
 }
 
+// level is the shown level of key in levels, or -1 if levels can't be
+// read.
+func (u *ui) level(levels map[string]float32, key string) float32 {
+	if levels == nil {
+		return -1
+	}
+	return levels[key]
+}
+
 // levelAndVolume is a row's meter above its mute key, fader and value.
+// A level of -1 means there is none to show, and leaves the meter out.
 func (u *ui) levelAndVolume(gtx C, r *rowState, level float32, muted bool, muteDesc, unmuteDesc string) D {
 	th := u.th
-	if muted {
+	if muted && level > 0 {
 		level = 0
 	}
 	desc := muteDesc
@@ -432,7 +443,11 @@ func (u *ui) levelAndVolume(gtx C, r *rowState, level float32, muted bool, muteD
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
-			return th.meter(gtx, level, 16, image.Pt(gtx.Dp(7), gtx.Dp(6)), gtx.Dp(2), false)
+			seg := image.Pt(gtx.Dp(7), gtx.Dp(6))
+			if level < 0 {
+				return D{Size: image.Pt(0, seg.Y)}
+			}
+			return th.meter(gtx, level, 16, seg, gtx.Dp(2), false)
 		}),
 		layout.Rigid(func(gtx C) D {
 			return layout.Inset{Top: 7}.Layout(gtx, func(gtx C) D {

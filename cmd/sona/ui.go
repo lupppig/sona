@@ -63,7 +63,12 @@ type ui struct {
 	logo    paint.ImageOp
 	logoPx  int
 
-	rows map[string]*rowState // by app key or tab key
+	rows   map[string]*rowState // by app key or tab key
+	icons  map[string]cachedIcon
+	meters meterState
+	// Shown meter levels for this frame, by app key and device ID; nil
+	// when levels can't be read.
+	appLevels, deviceLevels map[string]float32
 
 	themeBtns [3]widget.Clickable
 	startup   widget.Bool
@@ -86,7 +91,7 @@ type rowState struct {
 func newUI(base *material.Theme, act actions) *ui {
 	th := *base
 	th.Shaper = newShaper()
-	u := &ui{act: act, base: &th, rows: map[string]*rowState{}}
+	u := &ui{act: act, base: &th, rows: map[string]*rowState{}, icons: map[string]cachedIcon{}}
 	u.list.Axis = layout.Vertical
 	return u
 }
@@ -106,6 +111,7 @@ func (u *ui) Layout(gtx C, s snapshot, dark bool) D {
 	if u.dismiss.Clicked(gtx) {
 		u.act.DismissNotice()
 	}
+	u.appLevels, u.deviceLevels = u.levelsFrame(gtx, s)
 
 	paint.Fill(gtx.Ops, th.p.Bg)
 	return layout.Flex{}.Layout(gtx,

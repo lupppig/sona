@@ -111,7 +111,7 @@ func (u *ui) strip(gtx C, s snapshot, d deviceView) D {
 		kind = "Windows default"
 	}
 	patches := devicePatches(s, d)
-	level := float32(0)
+	level := max(0, u.level(u.deviceLevels, d.ID))
 	body := func(gtx C) D {
 		return layout.Inset{Left: 18, Right: 18}.Layout(gtx, func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -134,14 +134,9 @@ func (u *ui) strip(gtx C, s snapshot, d deviceView) D {
 				}),
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D {
-						seg := image.Pt(gtx.Dp(22), gtx.Dp(5))
-						gap := gtx.Dp(3)
-						return layout.Flex{}.Layout(gtx,
-							layout.Rigid(func(gtx C) D { return th.meter(gtx, level, 20, seg, gap, true) }),
-							layout.Rigid(func(gtx C) D {
-								return layout.Inset{Left: 6}.Layout(gtx, func(gtx C) D { return th.meter(gtx, level, 20, seg, gap, true) })
-							}),
-						)
+						// Windows reports one peak per device, the
+						// loudest channel's.
+						return th.meter(gtx, level, 20, image.Pt(gtx.Dp(44), gtx.Dp(5)), gtx.Dp(3), true)
 					})
 				}),
 				layout.Rigid(func(gtx C) D {

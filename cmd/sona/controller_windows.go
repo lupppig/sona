@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"image"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lupppig/sona"
+	"github.com/lupppig/sona/cmd/sona/internal/appicon"
 	"github.com/lupppig/sona/cmd/sona/internal/browser"
 	"github.com/lupppig/sona/platform/wasapi"
 )
@@ -33,6 +35,7 @@ type controller struct {
 	backend  *wasapi.Backend
 	router   *wasapi.Router
 	browsers *browser.Server // nil if browsers can't connect
+	meters   *wasapi.Meters  // nil if levels can't be read
 	log      *slog.Logger
 
 	cfgPath, logPath string
@@ -48,7 +51,14 @@ type controller struct {
 	notice  string
 	volumes map[string]float32 // pending volume changes, coalesced
 	tabVols map[[2]int]float32 // pending tab volume changes, by browser and tab
+
+	iconsMu sync.Mutex
+	icons   map[string]image.Image // by executable; nil if it has none
 }
+
+// iconSize is the size icons are loaded at: twice their size in the UI, so
+// that they stay sharp on displays scaled up to 200%.
+const iconSize = 64
 
 // newController starts the engine, devices and router, and listens for
 // browser extensions on browserSocket if it isn't empty.
@@ -83,6 +93,11 @@ func newController(cfg config, cfgPath, logPath, browserSocket string, log *slog
 		cfg:        cfg,
 		volumes:    map[string]float32{},
 		tabVols:    map[[2]int]float32{},
+		icons:      map[string]image.Image{},
+	}
+	// Meters are a display nicety; Sona routes without them.
+	if c.meters, err = wasapi.NewMeters(); err != nil {
+		log.Warn("levels can't be read", "err", err)
 	}
 	if browserSocket != "" {
 		// Browser integration is an extra; Sona works without it.
@@ -128,9 +143,47 @@ func (c *controller) Close() {
 	if c.browsers != nil {
 		c.browsers.Close()
 	}
+	if c.meters != nil {
+		c.meters.Close()
+	}
 	c.router.Close()
 	c.backend.Close()
 	c.engine.Close()
+}
+
+// Levels reads the current peak levels of the applications and devices in
+// s. It takes about a millisecond, so the UI calls it for each frame.
+func (c *controller) Levels(s snapshot) levels {
+	if c.meters == nil {
+		return levels{}
+	}
+	lv, err := c.meters.Read()
+	if err != nil {
+		return levels{}
+	}
+	out := levels{Apps: make(map[string]float32, len(s.Apps)), Devices: make(map[string]float32, len(s.Devices))}
+	for _, a := range s.Apps {
+		out.Apps[a.Key] = lv.App(a.Key)
+	}
+	for _, d := range s.Devices {
+		out.Devices[d.ID] = lv.Device(sona.DeviceID(d.ID))
+	}
+	return out
+}
+
+// icon returns the icon of executable exe, loading it the first time.
+func (c *controller) icon(exe string) image.Image {
+	c.iconsMu.Lock()
+	defer c.iconsMu.Unlock()
+	if img, ok := c.icons[exe]; ok {
+		return img
+	}
+	img, err := appicon.Load(exe, iconSize)
+	if err != nil {
+		img = nil // shown as the app's initial
+	}
+	c.icons[exe] = img
+	return img
 }
 
 func (c *controller) refresher() {
@@ -237,7 +290,7 @@ func (c *controller) refresh() {
 		}
 	}
 	for _, a := range apps {
-		v := appView{Key: a.Executable, Name: a.Name, Playing: a.Playing, Volume: a.Volume, Muted: a.Muted}
+		v := appView{Key: a.Executable, Name: a.Name, Icon: c.icon(a.Executable), Playing: a.Playing, Volume: a.Volume, Muted: a.Muted}
 		for _, id := range a.PlayingOn {
 			v.PlayingOn = append(v.PlayingOn, names[id])
 		}

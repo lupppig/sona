@@ -115,7 +115,9 @@ func run(ctl *controller, background bool, startPage string) error {
 				lastDark = d
 			}
 			gtx := app.NewContext(&ops, e)
-			u.Layout(gtx, ctl.Snapshot(), dark)
+			s := ctl.Snapshot()
+			s.Levels = ctl.Levels(s)
+			u.Layout(gtx, s, dark)
 			e.Frame(gtx.Ops)
 		}
 	}

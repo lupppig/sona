@@ -1,6 +1,9 @@
 package main
 
-import "slices"
+import (
+	"image"
+	"slices"
+)
 
 // snapshot is everything the UI draws, built by the controller from the
 // engine and Windows a few times a second. The UI only reads it and calls
@@ -26,11 +29,23 @@ type snapshot struct {
 	ConfigPath         string
 	// Notice is an error to show until dismissed.
 	Notice string
+
+	// Levels are live peak levels, read for each frame rather than with
+	// the rest of the snapshot.
+	Levels levels
+}
+
+// levels are peak levels, linear in [0, 1], of applications by key and of
+// devices by ID. Nil maps mean levels can't be read: meters stay dark.
+type levels struct {
+	Apps    map[string]float32
+	Devices map[string]float32
 }
 
 type appView struct {
 	Key     string // executable path
 	Name    string
+	Icon    image.Image // the executable's icon, or nil
 	Playing bool
 	Volume  float32
 	Muted   bool

@@ -14,6 +14,8 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
+
+	"github.com/lupppig/sona/cmd/sona/internal/appicon"
 )
 
 // TestRenderPages renders every page in both themes offscreen with the
@@ -44,6 +46,15 @@ func TestRenderPages(t *testing.T) {
 	s.Streams = []streamView{{Name: "chrome.exe", Routes: []routeView{{Device: "{spk}", Connected: true, Buffered: 1440, DriftPPM: 41}}}}
 	s.BrowserSupported, s.BrowserIntegration = true, true
 	s.LogPath, s.ConfigPath = `C:\Users\you\AppData\Local\Sona\sona.log`, `C:\Users\you\AppData\Roaming\Sona\config.json`
+
+	// Levels and an icon, as the controller provides them.
+	s.Levels = levels{
+		Apps:    map[string]float32{`C:\Apps\Spotify.exe`: 0.5, `C:\Apps\chrome.exe`: 0.95},
+		Devices: map[string]float32{"{spk}": 0.6, "{hp}": 0.2},
+	}
+	if icon, err := appicon.Load(`C:\Windows\notepad.exe`, iconSize); err == nil {
+		s.Apps[0].Icon = icon
+	}
 
 	const w, h = 1180, 740
 	win, err := headless.NewWindow(w, h)
