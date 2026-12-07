@@ -79,6 +79,7 @@ make example   # writes .demo/speakers.wav and .demo/headphones.wav
 - [Platform support](docs/PLATFORM_SUPPORT.md)
 - [Development](DEVELOPMENT.md): building, testing, contribution rules
 - [Architecture decision records](docs/adr/)
+- [Per-tab browser routing](docs/BROWSER_TAB_ROUTING.md): plan (proposal)
 
 ## License
 
