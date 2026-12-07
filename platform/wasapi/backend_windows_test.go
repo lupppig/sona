@@ -3,12 +3,14 @@
 package wasapi
 
 import (
+	"errors"
 	"log/slog"
 	"math"
 	"os"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -477,5 +479,138 @@ func TestIdleDevicesAreClosed(t *testing.T) {
 	time.Sleep(idleGrace + time.Second)
 	if on := activeOn(); len(on) != 0 {
 		t.Fatalf("%v after unrouting, streams are still open on %v", idleGrace+time.Second, on)
+	}
+}
+
+// TestDeviceRetriesAfterFailure injects open failures into a routed
+// device, first while it plays and then while it is reopened, and checks
+// that the backend backs off between attempts and recovers once the device
+// opens again.
+func TestDeviceRetriesAfterFailure(t *testing.T) {
+	requireHardware(t)
+	dev := defaultDevice(t)
+
+	// Calls to the default device: the first is Start's probe, the second
+	// the open for playing once routed. Fail that one and the next two
+	// probes; the fourth retry succeeds.
+	var mu sync.Mutex
+	var attempts []time.Time
+	openDevice = func(id sona.DeviceID, d time.Duration) (*audioStream, error) {
+		if id == dev.ID {
+			mu.Lock()
+			attempts = append(attempts, time.Now())
+			n := len(attempts)
+			mu.Unlock()
+			if n >= 2 && n <= 4 {
+				return nil, &hresultError{op: "injected", hr: audclntEDeviceInUse}
+			}
+		}
+		return openDeviceStream(id, d)
+	}
+	t.Cleanup(func() { openDevice = openDeviceStream })
+
+	engine, err := sona.New(sona.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	backend, err := Start(engine, Options{Logger: slog.New(slog.NewTextHandler(testWriter{t}, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+
+	stream, err := engine.OpenStream(sona.StreamConfig{Name: "s", Format: dev.Format})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.SetOutputs(dev.ID); err != nil {
+		t.Fatal(err)
+	}
+	rendered := func() uint64 {
+		for _, d := range engine.Stats().Devices {
+			if d.ID == dev.ID {
+				return d.FramesRendered
+			}
+		}
+		return 0
+	}
+	// Backoff after failures 1, 2 and 3: immediate, 0.5 s and 1 s.
+	deadline := time.Now().Add(5 * time.Second)
+	for rendered() == 0 {
+		if time.Now().After(deadline) {
+			mu.Lock()
+			n := len(attempts)
+			mu.Unlock()
+			t.Fatalf("device not playing 5 s after injected failures; %d opens", n)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(attempts) < 6 {
+		t.Fatalf("recovered after %d opens, want probe, play, two failed probes, probe, play", len(attempts))
+	}
+	gaps := []time.Duration{attempts[3].Sub(attempts[2]), attempts[4].Sub(attempts[3])}
+	t.Logf("%d opens; gaps after the 2nd and 3rd failures: %v", len(attempts), gaps)
+	if gaps[0] < retryDelay(2) || gaps[1] < retryDelay(3) {
+		t.Errorf("retries did not back off: gaps %v, want at least %v and %v", gaps, retryDelay(2), retryDelay(3))
+	}
+}
+
+// TestStalledDeviceIsDetected runs the render loop on a stream that was
+// never started, so Windows never asks it for audio, as a stalled driver
+// would behave.
+func TestStalledDeviceIsDetected(t *testing.T) {
+	requireHardware(t)
+	dev := defaultDevice(t)
+	engine, err := sona.New(sona.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	out, err := engine.AddOutput(sona.OutputConfig{ID: dev.ID, Format: dev.Format})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := engine.OpenStream(sona.StreamConfig{Name: "s", Format: dev.Format})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.SetOutputs(dev.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	leave, err := enterMTA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer leave()
+	s, err := openDeviceStream(dev.ID, DefaultBufferDuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	var stop atomic.Bool
+	start := time.Now()
+	err = renderLoop(s, out, &stop)
+	if !errors.Is(err, errStalled) {
+		t.Fatalf("render loop returned %v, want errStalled", err)
+	}
+	if took := time.Since(start); took < stallTimeout || took > stallTimeout+2*time.Second {
+		t.Errorf("stall detected after %v, want about %v", took, stallTimeout)
+	}
+}
+
+func TestRetryDelay(t *testing.T) {
+	want := []time.Duration{0, 0, 500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second,
+		8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second}
+	for n, w := range want {
+		if got := retryDelay(n); got != w {
+			t.Errorf("retryDelay(%d) = %v, want %v", n, got, w)
+		}
+	}
+	if got := retryDelay(100); got != maxRetryDelay {
+		t.Errorf("retryDelay(100) = %v, want %v", got, maxRetryDelay)
 	}
 }
