@@ -3,8 +3,10 @@
 package wasapi
 
 import (
+	"log/slog"
 	"math"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -201,6 +203,114 @@ func startProducer(stream *sona.Stream, gen func(frame int) float32) (stop func(
 		}
 	}()
 	return func() { close(done); wg.Wait() }
+}
+
+// TestStartClose checks that a backend releases its devices and outputs on
+// Close and that the cycle can repeat.
+func TestStartClose(t *testing.T) {
+	requireHardware(t)
+	engine, err := sona.New(sona.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	for i := 0; i < 3; i++ {
+		b, err := Start(engine, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b.Devices()) == 0 || len(engine.Devices()) != len(b.Devices()) {
+			t.Fatalf("cycle %d: backend has %d devices, engine %d", i, len(b.Devices()), len(engine.Devices()))
+		}
+		if err := b.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(engine.Devices()); n != 0 {
+			t.Fatalf("cycle %d: %d outputs left in the engine after Close", i, n)
+		}
+	}
+}
+
+// TestHotPlug is interactive: while it runs, unplug an output device and
+// plug it back in. It checks that the device's output is removed and
+// re-added and that a stream routed to it resumes. Enable it with
+// SONA_HW_HOTPLUG=1; it waits up to two minutes.
+func TestHotPlug(t *testing.T) {
+	requireHardware(t)
+	if os.Getenv("SONA_HW_HOTPLUG") == "" {
+		t.Skip("set SONA_HW_HOTPLUG=1 and unplug/replug a device during the test")
+	}
+	engine, err := sona.New(sona.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	events, cancel := engine.Subscribe(64)
+	defer cancel()
+	backend, err := Start(engine, Options{Logger: slog.New(slog.NewTextHandler(testWriter{t}, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+
+	// One silent stream per device, so every device has a route to restore.
+	names := map[sona.DeviceID]string{}
+	streams := map[sona.DeviceID]*sona.Stream{}
+	for _, d := range backend.Devices() {
+		names[d.ID] = d.Name
+		s, err := engine.OpenStream(sona.StreamConfig{Name: d.Name, Format: d.Format})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetOutputs(d.ID); err != nil {
+			t.Fatal(err)
+		}
+		streams[d.ID] = s
+	}
+	t.Logf("watching %d devices; unplug one and plug it back in", len(names))
+
+	removed := sona.DeviceID("")
+	deadline := time.After(2 * time.Minute)
+	for {
+		select {
+		case <-deadline:
+			t.Fatal("no device was removed and re-added within two minutes")
+		case ev := <-events:
+			t.Logf("event %v device %q (%s)", ev.Kind, ev.Device, names[ev.Device])
+			switch {
+			case ev.Kind == sona.EventDeviceRemoved && removed == "":
+				removed = ev.Device
+			case ev.Kind == sona.EventDeviceAdded && ev.Device == removed:
+				// Give the render thread a few periods, then check the route
+				// is live and the device is being rendered.
+				time.Sleep(500 * time.Millisecond)
+				var rendered uint64
+				for _, d := range engine.Stats().Devices {
+					if d.ID == removed {
+						rendered = d.FramesRendered
+					}
+				}
+				r := engine.Stats()
+				for _, s := range r.Streams {
+					if s.ID == streams[removed].ID() && !s.Routes[0].Connected {
+						t.Fatal("route not reconnected after the device returned")
+					}
+				}
+				if rendered == 0 {
+					t.Fatal("re-added device is not being rendered")
+				}
+				t.Logf("%s returned; route reconnected, %d frames rendered since", names[removed], rendered)
+				return
+			}
+		}
+	}
+}
+
+type testWriter struct{ t *testing.T }
+
+func (w testWriter) Write(p []byte) (int, error) {
+	w.t.Log(strings.TrimSpace(string(p)))
+	return len(p), nil
 }
 
 // TestRenderCallsDoNotAllocate checks the per-period WASAPI calls the

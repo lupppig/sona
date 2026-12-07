@@ -21,4 +21,5 @@ mkdir -p "$SONA_WIN_DIR"
 bin="$SONA_WIN_DIR/$(basename "$pkg").test.exe"
 GOOS=windows go test -c -o "$bin" "$pkg"
 cd "$SONA_WIN_DIR"
-SONA_HW_TEST=1 WSLENV="SONA_HW_TEST${WSLENV:+:$WSLENV}" "./$(basename "$bin")" "$@"
+# WSLENV lists the variables passed through to Windows processes.
+SONA_HW_TEST=1 WSLENV="SONA_HW_TEST:SONA_HW_HOTPLUG${WSLENV:+:$WSLENV}" "./$(basename "$bin")" "$@"
