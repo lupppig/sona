@@ -1,6 +1,7 @@
 package sona
 
 import (
+	"math"
 	"sync"
 	"sync/atomic"
 
@@ -86,6 +87,23 @@ func (o *Output) Render(dst []float32) {
 // render mixes up to frames output frames from the route's queue into out.
 func (r *route) render(out []float32, outCh, frames int, scratch []float32) {
 	srcCh := r.stream.format.Channels
+	if r.drift != nil {
+		fill := r.ring.Len()
+		if r.prebuffering {
+			if fill < r.stream.targetFrames {
+				// Still filling: silence by design, not an underrun.
+				r.gain = 0
+				return
+			}
+			r.prebuffering = false
+			r.drift.Reset()
+		}
+		// Stream frames consumed per block, for the controller's time base.
+		consumed := int(math.Round(float64(frames) * r.ratio))
+		r.rs.SetRatio(r.ratio * r.drift.Update(fill, consumed))
+		r.rateAdjust.Store(math.Float64bits(r.drift.Adjustment()))
+	}
+
 	var got int
 	if r.rs == nil {
 		got = r.ring.Read(scratch[:frames*srcCh])
@@ -94,8 +112,15 @@ func (r *route) render(out []float32, outCh, frames int, scratch []float32) {
 		r.rs.Commit(r.ring.Read(in))
 		got = r.rs.Process(scratch, frames)
 	}
-	if got < frames && r.primed.Load() {
-		r.want.underrun.Add(uint64(frames - got))
+	if got < frames {
+		if r.primed.Load() {
+			r.want.underrun.Add(uint64(frames - got))
+		}
+		if r.drift != nil {
+			// Rebuild the latency cushion rather than playing whatever
+			// trickles in, which would underrun again immediately.
+			r.prebuffering = true
+		}
 	}
 	target := r.targetGain()
 	dsp.MixInto(out, outCh, scratch, srcCh, got, r.gain, target)

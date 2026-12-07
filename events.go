@@ -2,6 +2,7 @@ package sona
 
 import (
 	"cmp"
+	"math"
 	"slices"
 )
 
@@ -115,6 +116,11 @@ type RouteStats struct {
 	// UnderrunFrames counts output frames rendered as silence because the
 	// queue was empty after the producer had started writing.
 	UnderrunFrames uint64
+	// RateAdjustmentPPM is the playback-rate correction currently applied
+	// by drift compensation on a live stream, in parts per million. Once
+	// settled it estimates the clock mismatch between source and device.
+	// Always zero for streams without a TargetLatency.
+	RateAdjustmentPPM float64
 }
 
 // DeviceStats describes one output.
@@ -155,6 +161,7 @@ func (e *Engine) Stats() Stats {
 			}
 			if w.live != nil {
 				rs.BufferedFrames = w.live.ring.Len()
+				rs.RateAdjustmentPPM = math.Float64frombits(w.live.rateAdjust.Load()) * 1e6
 			}
 			ss.Routes = append(ss.Routes, rs)
 		}

@@ -305,6 +305,141 @@ func TestSampleRateConversion(t *testing.T) {
 	}
 }
 
+func TestLiveStreamConfig(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	if _, err := e.OpenStream(sona.StreamConfig{Format: mono48, TargetLatency: -time.Millisecond}); !errors.Is(err, sona.ErrInvalidConfig) {
+		t.Errorf("negative latency: err = %v, want ErrInvalidConfig", err)
+	}
+	if _, err := e.OpenStream(sona.StreamConfig{Format: mono48, TargetLatency: 50 * time.Millisecond, BufferFrames: 2048}); !errors.Is(err, sona.ErrInvalidConfig) {
+		t.Errorf("buffer smaller than twice the target: err = %v, want ErrInvalidConfig", err)
+	}
+
+	// Without an explicit BufferFrames the queue grows to fit the target:
+	// 100 ms is 4800 frames, so 9000 queued frames must not overrun.
+	s, err := e.OpenStream(sona.StreamConfig{Format: mono48, TargetLatency: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addOutput(t, e, "out", mono48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, s, constant(9000, 1, 0.1))
+	if r := routeStats(t, e, s.ID(), "out"); r.OverrunFrames != 0 {
+		t.Errorf("overrun %d frames with an auto-sized buffer", r.OverrunFrames)
+	}
+}
+
+func TestLiveStreamPrebuffers(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	s, err := e.OpenStream(sona.StreamConfig{Name: "mic", Format: mono48, TargetLatency: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := addOutput(t, e, "out", mono48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 10 ms is 480 frames. Below that the route waits silently.
+	mustWrite(t, s, constant(256, 1, 0.5))
+	assertAll(t, render(o, 256), 0)
+	if r := routeStats(t, e, s.ID(), "out"); r.UnderrunFrames != 0 || r.BufferedFrames != 256 {
+		t.Fatalf("while prebuffering: %+v, want 256 buffered and no underrun", r)
+	}
+
+	mustWrite(t, s, constant(256, 1, 0.5))
+	out := render(o, 256)
+	if out[255] == 0 {
+		t.Fatal("route still silent after reaching its target latency")
+	}
+
+	// Starve it: the underrun is counted once, then the route waits for a
+	// full target's worth again instead of playing scraps.
+	render(o, 512)
+	under := routeStats(t, e, s.ID(), "out").UnderrunFrames
+	if under == 0 {
+		t.Fatal("starving a live route did not count an underrun")
+	}
+	mustWrite(t, s, constant(100, 1, 0.5))
+	assertAll(t, render(o, 256), 0)
+	if r := routeStats(t, e, s.ID(), "out"); r.UnderrunFrames != under || r.BufferedFrames != 100 {
+		t.Fatalf("while re-prebuffering: %+v, want %d underruns and 100 buffered", r, under)
+	}
+}
+
+// TestLiveStreamAbsorbsClockDrift drives a live stream from a simulated
+// source whose clock runs 200 ppm fast relative to the output, as a capture
+// device and a separate playback device typically would. Without drift
+// correction the queue would gain 9.6 frames per second and overrun.
+func TestLiveStreamAbsorbsClockDrift(t *testing.T) {
+	const (
+		rate      = 48000
+		drift     = 200e-6
+		srcBlock  = 480 // source delivers 10 ms blocks
+		outBlock  = 256
+		simulated = 120 // seconds
+		target    = 960 // 20 ms
+	)
+	e := newEngine(t, sona.Config{})
+	s, err := e.OpenStream(sona.StreamConfig{Name: "capture", Format: mono48, TargetLatency: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := addOutput(t, e, "out", mono48)
+	if err := s.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+
+	src := constant(srcBlock, 1, 0.25)
+	out := make([]float32, outBlock)
+	delivered := 0
+	var underrunAtHalf uint64
+	var adjSum float64
+	var adjN int
+	minBuf, maxBuf := math.MaxInt, 0
+	for k := 1; k <= simulated*rate/outBlock; k++ {
+		now := float64(k*outBlock) / rate
+		for float64(delivered+srcBlock)/(rate*(1+drift)) <= now {
+			mustWrite(t, s, src)
+			delivered += srcBlock
+		}
+		o.Render(out)
+
+		if now >= simulated/2 {
+			r := routeStats(t, e, s.ID(), "out")
+			if underrunAtHalf == 0 {
+				underrunAtHalf = r.UnderrunFrames + 1 // +1 so zero is distinguishable
+			}
+			minBuf = min(minBuf, r.BufferedFrames)
+			maxBuf = max(maxBuf, r.BufferedFrames)
+			adjSum += r.RateAdjustmentPPM
+			adjN++
+		}
+	}
+
+	// Stats are sampled just after each render has drained a block, so the
+	// queue sits about one output block below the level the controller
+	// holds at the start of a render.
+	r := routeStats(t, e, s.ID(), "out")
+	meanAdj := adjSum / float64(adjN)
+	t.Logf("second minute: queue %d..%d frames, mean correction %+.1f ppm, overrun %d, underrun %d",
+		minBuf, maxBuf, meanAdj, r.OverrunFrames, r.UnderrunFrames)
+	if r.OverrunFrames != 0 {
+		t.Errorf("overran %d frames", r.OverrunFrames)
+	}
+	if r.UnderrunFrames+1 != underrunAtHalf {
+		t.Errorf("underruns grew from %d to %d in the second minute", underrunAtHalf-1, r.UnderrunFrames)
+	}
+	if lo, hi := target-outBlock-srcBlock, target-outBlock+srcBlock; minBuf < lo || maxBuf > hi {
+		t.Errorf("queue ranged %d..%d frames, want within %d..%d", minBuf, maxBuf, lo, hi)
+	}
+	if math.Abs(meanAdj-drift*1e6) > 10 {
+		t.Errorf("mean correction %.1f ppm, want within 10 of %.0f", meanAdj, drift*1e6)
+	}
+	assertNear(t, out, 0.25, 1e-3) // still clean, steady output
+}
+
 func assertNear(t testing.TB, got []float32, want, tol float64) {
 	t.Helper()
 	for i, v := range got {
@@ -572,6 +707,15 @@ func TestRealtimePathsDoNotAllocate(t *testing.T) {
 		t.Fatal(err)
 	}
 	streams = append(streams, cd)
+	// And a live route, which adds drift correction.
+	live, err := e.OpenStream(sona.StreamConfig{Format: stereo48, TargetLatency: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := live.SetOutputs("out"); err != nil {
+		t.Fatal(err)
+	}
+	streams = append(streams, live)
 	in := constant(block, 2, 0.1)
 	in16 := make([]int16, block*2)
 	out := make([]float32, block*2)

@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/lupppig/sona/internal/buffer"
+	"github.com/lupppig/sona/internal/clock"
 	"github.com/lupppig/sona/internal/dsp"
 )
 
@@ -115,6 +118,21 @@ type StreamConfig struct {
 	Format Format
 	// BufferFrames overrides Config.BufferFrames for this stream's routes.
 	BufferFrames int
+
+	// TargetLatency marks the stream as a live source: one whose producer
+	// runs on its own clock, such as a capture device or a network
+	// receiver, rather than writing whenever it is asked to.
+	//
+	// For a live stream each route waits until this much audio is queued
+	// before playing, and again after any underrun. While playing, it
+	// continuously adjusts its playback rate (by at most 0.2%) to hold the
+	// queue at this level, which absorbs the clock mismatch between the
+	// source and the output device. Zero disables this, and the producer
+	// is responsible for pacing.
+	//
+	// If BufferFrames is zero, the queue is sized to at least twice the
+	// target; otherwise BufferFrames must be at least twice the target.
+	TargetLatency time.Duration
 }
 
 // OpenStream registers a new stream. It starts unrouted, at volume 1 and
@@ -123,10 +141,26 @@ func (e *Engine) OpenStream(cfg StreamConfig) (*Stream, error) {
 	if err := cfg.Format.Validate(); err != nil {
 		return nil, err
 	}
-	if cfg.BufferFrames == 0 {
-		cfg.BufferFrames = e.bufferFrames
-	} else if err := validateBufferFrames(cfg.BufferFrames); err != nil {
-		return nil, err
+	if cfg.TargetLatency < 0 {
+		return nil, fmt.Errorf("%w: negative target latency %v", ErrInvalidConfig, cfg.TargetLatency)
+	}
+	target := int(math.Round(cfg.TargetLatency.Seconds() * float64(cfg.Format.SampleRate)))
+	if cfg.TargetLatency > 0 && target < 1 {
+		return nil, fmt.Errorf("%w: target latency %v is shorter than one frame", ErrInvalidConfig, cfg.TargetLatency)
+	}
+	switch {
+	case cfg.BufferFrames == 0:
+		cfg.BufferFrames = max(e.bufferFrames, 2*target)
+		if err := validateBufferFrames(cfg.BufferFrames); err != nil {
+			return nil, fmt.Errorf("target latency %v: %w", cfg.TargetLatency, err)
+		}
+	case 2*target > cfg.BufferFrames:
+		return nil, fmt.Errorf("%w: buffer of %d frames is less than twice the target latency (%d frames)",
+			ErrInvalidConfig, cfg.BufferFrames, target)
+	default:
+		if err := validateBufferFrames(cfg.BufferFrames); err != nil {
+			return nil, err
+		}
 	}
 
 	e.mu.Lock()
@@ -135,7 +169,7 @@ func (e *Engine) OpenStream(cfg StreamConfig) (*Stream, error) {
 		return nil, ErrClosed
 	}
 	e.nextStream++
-	s := newStream(e, e.nextStream, cfg)
+	s := newStream(e, e.nextStream, cfg, target)
 	e.streams[s.id] = s
 	e.emit(Event{Kind: EventStreamOpened, Stream: s.id})
 	e.log.Debug("stream opened", "stream", s.id, "name", s.name, "format", s.format)
@@ -242,9 +276,13 @@ func (e *Engine) attach(s *Stream, w *routeWant) bool {
 		output: o,
 		ring:   buffer.NewRing(s.bufferFrames, s.format.Channels),
 	}
-	if s.format.SampleRate != o.format.SampleRate {
-		ratio := float64(s.format.SampleRate) / float64(o.format.SampleRate)
-		r.rs = dsp.NewResampler(s.format.Channels, ratio, renderChunkFrames)
+	if s.format.SampleRate != o.format.SampleRate || s.targetFrames > 0 {
+		r.ratio = float64(s.format.SampleRate) / float64(o.format.SampleRate)
+		r.rs = dsp.NewResampler(s.format.Channels, r.ratio, renderChunkFrames)
+	}
+	if s.targetFrames > 0 {
+		r.drift = clock.NewDriftController(s.targetFrames, float64(s.format.SampleRate))
+		r.prebuffering = true
 	}
 	w.live = r
 	o.setRoutes(append(slices.Clone(*o.routes.Load()), r))

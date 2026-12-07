@@ -96,6 +96,22 @@ copy-on-write snapshots are safe here without reference counting.
   up to 15 kHz, and -84 dB for content above the output Nyquist. It adds
   32 frames of latency and costs about 40 µs per 256-frame stereo block on
   the development machine. Same-rate routes bypass it and stay bit-exact.
+- **Live streams and drift correction**: a stream opened with
+  `TargetLatency` is treated as clocked by its source. Each of its routes:
+  1. renders silence until the queue reaches the target (prebuffering,
+     not counted as underrun);
+  2. on every render chunk, feeds the queue fill into a
+     `clock.DriftController` and scales its resampler's ratio by the result;
+  3. after an underrun, prebuffers again instead of playing scraps.
+
+  The controller is a critically damped PI loop at 0.25 rad/s (settles in
+  about 15–20 s) on a 1 s low-passed fill error. Its output is bounded to
+  ±0.2% (3.5 cents), with conditional integration against windup. In
+  simulation with jittered 10 ms source blocks it holds the queue within
+  one block of the target across -300 to +500 ppm of mismatch with no
+  underruns, and its mean correction converges to the true mismatch
+  (+200.1 ppm measured for a +200 ppm source). Live routes always use the
+  resampler, even at matching rates, so they are not bit-exact.
 - **Overrun/underrun**: queues never grow. A write that doesn't fit drops the
   excess frames for that route only. A render with too few queued frames
   plays silence for the rest. Both are counted per route.
@@ -169,10 +185,10 @@ routing API, with the backend reporting which mechanism is in use.
 
 **Clock drift.** A captured stream is clocked by its source device and
 rendered on another device's clock. Even nominally identical 48 kHz clocks
-drift by tens of ppm, which slowly fills or drains the route queue. Drift
-correction (adaptive resampling driven by queue fill) is **planned** and is
-required before capture-based routing can run for hours without periodic
-underruns or overruns.
+drift by tens of ppm, which slowly fills or drains the route queue. Live
+streams (see *Live streams and drift correction*) handle this in the engine.
+What still needs proving on hardware is that the queue-fill signal is clean
+enough with real WASAPI period jitter.
 
 **Device events.** `IMMNotificationClient` reports endpoint
 arrival and removal, and render calls fail with `AUDCLNT_E_DEVICE_INVALIDATED`
@@ -201,7 +217,7 @@ See [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md) for status.
 
 | Component            | Responsibility                                                     | Stage |
 | -------------------- | ------------------------------------------------------------------ | ----- |
-| clock / drift        | timestamps, queue-fill-driven ratio adjustment                     | 2–3   |
+| timestamps           | per-buffer capture/presentation times, end-to-end latency          | 3     |
 | `platform/windows`   | device enumeration, render outputs, process loopback, notifications | 3     |
 | capture manager      | turns platform capture sessions into streams                       | 3     |
 | config persistence   | remembered routes keyed by application identity                    | 4     |

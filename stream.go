@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 
 	"github.com/lupppig/sona/internal/buffer"
+	"github.com/lupppig/sona/internal/clock"
 	"github.com/lupppig/sona/internal/dsp"
 )
 
@@ -21,6 +22,7 @@ type Stream struct {
 	name         string
 	format       Format
 	bufferFrames int
+	targetFrames int // queue level held by drift correction; 0 if not live
 
 	volume atomicFloat32
 	muted  atomic.Bool
@@ -65,10 +67,21 @@ type route struct {
 	output *Output
 	ring   *buffer.Ring
 
-	// rs converts from the stream's sample rate to the output's. It is nil
-	// when the rates match, so same-rate routes stay bit-exact. Only the
-	// owning output's render path touches it.
-	rs *dsp.Resampler
+	// The fields below are owned by the output's render path, apart from
+	// being set up before the route is published.
+	//
+	// rs converts from the stream's sample rate to the output's at a
+	// nominal ratio. It is nil when the rates match and the stream isn't
+	// live, so those routes stay bit-exact.
+	rs    *dsp.Resampler
+	ratio float64
+	// drift trims rs's ratio to hold a live stream's queue at its target
+	// latency. prebuffering is set while the route waits for the queue to
+	// reach that target, initially and after an underrun.
+	drift        *clock.DriftController
+	prebuffering bool
+	// rateAdjust publishes drift's correction (float64 bits) for Stats.
+	rateAdjust atomic.Uint64
 
 	// primed is set on the first write, so frames missing before the
 	// producer has started aren't reported as underruns.
@@ -79,13 +92,14 @@ type route struct {
 	gain float32
 }
 
-func newStream(e *Engine, id StreamID, cfg StreamConfig) *Stream {
+func newStream(e *Engine, id StreamID, cfg StreamConfig, targetFrames int) *Stream {
 	s := &Stream{
 		engine:       e,
 		id:           id,
 		name:         cfg.Name,
 		format:       cfg.Format,
 		bufferFrames: cfg.BufferFrames,
+		targetFrames: targetFrames,
 		int16Scratch: make([]float32, int16ScratchFrames*cfg.Format.Channels),
 	}
 	s.volume.Store(1)

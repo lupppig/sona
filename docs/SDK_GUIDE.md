@@ -84,8 +84,27 @@ one block per device period, or by checking `RouteStats.BufferedFrames`
 from `engine.Stats()` and waiting while the queue is more than about half
 full.
 
-Live sources such as a microphone or network jitter buffer are already
-paced by their own clock.
+### Live sources
+
+A microphone, a captured device or a network receiver is paced by its own
+clock, and that clock never runs at exactly the output device's rate.
+Open such streams with a target latency:
+
+```go
+mic, err := engine.OpenStream(sona.StreamConfig{
+	Name:          "microphone",
+	Format:        sona.Format{SampleRate: 48000, Channels: 1},
+	TargetLatency: 20 * time.Millisecond,
+})
+```
+
+Each route then waits until 20 ms of audio is queued before playing. It
+continuously adjusts its playback rate by a few hundred ppm at most to
+stay there, and it re-buffers after a dropout. `RouteStats.RateAdjustmentPPM`
+shows the correction being applied. Choose a target larger than the
+source's delivery interval plus its jitter. Don't set `TargetLatency` for
+producers you pace yourself: the engine would treat your pacing as clock
+drift.
 
 The queue size trades latency for tolerance of producer jitter. Set it per
 engine (`Config.BufferFrames`) or per stream (`StreamConfig.BufferFrames`).

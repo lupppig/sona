@@ -24,14 +24,15 @@ Run `make check` before pushing.
 ```
 .                    public SDK: package sona (Engine, Stream, Output)
 internal/buffer      SPSC ring buffer used for every route queue
-internal/dsp         allocation-free mixing, gain ramps, clamping, conversion
+internal/dsp         allocation-free mixing, gain ramps, clamping, resampling
+internal/clock       drift controller for queues between clock domains
 examples/offline-mix hardware-free walkthrough rendering to WAV files
 docs/                design notes, platform status, SDK guide, ADRs
 ```
 
 Packages are added when there is code for them, not ahead of time.
 `docs/TECHNICAL_DESIGN.md` describes where planned components (capture,
-platform backends, clock and drift correction) will live.
+platform backends, timestamps) will live.
 
 ## Rules for the render path
 

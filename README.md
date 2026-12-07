@@ -14,17 +14,18 @@ The project has two parts:
 
 ## Status
 
-Early development (Stage 1 of 5). What works today:
+Early development (Stage 2 of 5). What works today:
 
 - The engine: streams, routing to multiple outputs, per-stream and
   per-route volume and mute with click-free ramps, sample-rate conversion,
-  mixing with clip protection, device removal and reconnection, events and
-  diagnostics.
+  clock-drift correction for live sources, mixing with clip protection,
+  device removal and reconnection, events and diagnostics.
 - Embedding the engine in your own program, driving outputs from your own
   audio callback.
 
 What does not exist yet: any operating-system audio integration (no device
-enumeration, playback or capture of other apps) and the desktop application. See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) for
+enumeration, playback or capture of other apps) and the desktop
+application. See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) for
 the exact matrix. Windows is the first platform target.
 
 ## Quick look
