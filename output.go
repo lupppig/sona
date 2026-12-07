@@ -136,6 +136,12 @@ func (r *route) render(out []float32, outCh, frames int, scratch []float32) {
 // setRoutes publishes a new route list. The caller holds engine.mu.
 func (o *Output) setRoutes(rs []*route) { o.routes.Store(&rs) }
 
+// Routed reports whether any stream is currently routed to the output.
+// Platform backends use it to keep a device closed while nothing would be
+// played on it. It does not allocate or block, so it can be called from a
+// render callback.
+func (o *Output) Routed() bool { return len(*o.routes.Load()) > 0 }
+
 // Close removes the output from the engine, e.g. because the device was
 // unplugged. Streams routed to it keep the route requested and are
 // reconnected if an output with the same ID is added later. Close is

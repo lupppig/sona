@@ -129,6 +129,8 @@ type DeviceStats struct {
 	Name           string
 	Format         Format
 	FramesRendered uint64
+	// Routes is the number of streams currently routed to the output.
+	Routes int
 	// ClippedSamples counts samples clamped to [-1, 1] (or NaNs silenced)
 	// after mixing.
 	ClippedSamples uint64
@@ -173,6 +175,7 @@ func (e *Engine) Stats() Stats {
 			Name:           o.name,
 			Format:         o.format,
 			FramesRendered: o.framesRendered.Load(),
+			Routes:         len(*o.routes.Load()),
 			ClippedSamples: o.clipped.Load(),
 		})
 	}

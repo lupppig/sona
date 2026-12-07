@@ -556,6 +556,41 @@ func TestRouteSurvivesDeviceReconnect(t *testing.T) {
 	assertAll(t, render(o2, block), 0.2)
 }
 
+func TestOutputRouted(t *testing.T) {
+	e := newEngine(t, sona.Config{})
+	o := addOutput(t, e, "spk", stereo48)
+	a := openStream(t, e, "a", stereo48)
+	b := openStream(t, e, "b", stereo48)
+	devRoutes := func() int {
+		for _, d := range e.Stats().Devices {
+			if d.ID == "spk" {
+				return d.Routes
+			}
+		}
+		t.Fatal("output missing from stats")
+		return 0
+	}
+	if o.Routed() || devRoutes() != 0 {
+		t.Fatal("new output reports routes")
+	}
+	if err := a.SetOutputs("spk"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SetOutputs("spk"); err != nil {
+		t.Fatal(err)
+	}
+	if !o.Routed() || devRoutes() != 2 {
+		t.Fatalf("Routed %v with %d routes, want true with 2", o.Routed(), devRoutes())
+	}
+	a.Close()
+	if err := b.SetOutputs(); err != nil {
+		t.Fatal(err)
+	}
+	if o.Routed() || devRoutes() != 0 {
+		t.Fatal("output still reports routes after they were removed")
+	}
+}
+
 func TestReconnectWithIncompatibleFormatStaysDisconnected(t *testing.T) {
 	e := newEngine(t, sona.Config{})
 	s := openStream(t, e, "s", stereo48)
