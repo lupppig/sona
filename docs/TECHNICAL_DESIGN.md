@@ -1,0 +1,205 @@
+# Sona technical design
+
+Status: Stage 1 (foundation). Sections marked **planned** describe intended
+design that has no code yet.
+
+## Goals
+
+1. Route audio from independent sources to independent output devices, each
+   with its own volume and mute.
+2. Be embeddable: another Go program should be able to add Sona with one
+   `go get`, without cgo, global state or owning its audio device.
+3. Keep the render path predictable enough for real-time audio callbacks.
+4. Report what each platform can actually do rather than promising parity.
+
+## Architecture
+
+```
+            control plane (Engine.mu)                    real-time paths
+  ┌─────────────────────────────────────────┐
+  │ OpenStream / AddOutput / SetOutputs /   │
+  │ SetVolume / Close / Subscribe / Stats   │
+  └──────────────┬──────────────────────────┘
+                 │ publishes immutable route snapshots (atomic.Pointer)
+                 ▼
+  producer ──Write──▶ Stream ──▶ route queue (SPSC ring) ──▶ Output.Render ──▶ device
+                         └─────▶ route queue (SPSC ring) ──▶ Output.Render ──▶ device
+```
+
+### Public package `sona`
+
+The engine's control plane and SDK surface. See
+[ADR 0001](adr/0001-public-api-in-root-package.md) for why it is the module
+root rather than `pkg/sdk`.
+
+- **Stream**: a source of interleaved PCM in a fixed `Format`. It remembers
+  the outputs it was asked to play on (its *wants*) even while they are
+  disconnected.
+- **Output**: a mix destination in a fixed `Format`, pulled with `Render`.
+  Applications and platform backends drive outputs the same way.
+- **route**: the live connection between a stream and an output. It owns a
+  bounded ring and the gain-ramp state. See
+  [ADR 0002](adr/0002-pull-rendered-outputs-with-per-route-queues.md).
+
+### `internal/buffer`
+
+`Ring`: lock-free single-producer/single-consumer queue of float32 frames
+with a fixed power-of-two capacity. It never allocates after construction.
+
+### `internal/dsp`
+
+Allocation-free sample operations: `MixInto` (accumulate with linear gain
+ramp and channel conversion), `Clamp`, `Int16ToFloat32`.
+
+## Concurrency and ownership
+
+| State                               | Written by                       | Read by                   | Mechanism                          |
+| ----------------------------------- | -------------------------------- | ------------------------- | ---------------------------------- |
+| streams, outputs, wants             | control plane                    | control plane             | `Engine.mu`                        |
+| `Stream.live`, `Output.routes`      | control plane (copy-on-write)    | Write / Render            | `atomic.Pointer` to immutable slice |
+| ring contents                       | one `Write` at a time (`writeMu`) | one `Render` at a time (`renderMu`) | SPSC atomics                       |
+| volume, mute                        | any goroutine                    | Render                    | atomics                            |
+| `route.gain` (ramp state)           | Render                           | Render                    | owned by the output's render path  |
+| counters                            | Write / Render                   | Stats                     | atomics                            |
+
+Lock order: `Engine.mu` is never acquired while `writeMu` or `renderMu` is
+held, and those two are never held together, so there is no ordering cycle.
+
+Buffer ownership: `Write` copies samples into each route's ring before
+returning, so callers can reuse their buffer immediately. `Render` writes
+only into the caller's slice. Rings that a control-plane change detaches are
+not freed explicitly. A `Render` still holding the old snapshot finishes with
+them, and the garbage collector reclaims them later. This is why
+copy-on-write snapshots are safe here without reference counting.
+
+## Audio behaviour
+
+- **Internal format**: interleaved float32 in [-1, 1]. int16 input is
+  converted at the `WriteInt16` boundary.
+- **Gain**: effective route gain = stream volume × route volume (0 when
+  either is muted), linear, up to `MaxVolume` (4.0, about +12 dB). Changes
+  ramp linearly over the next render chunk (at most 256 frames, about 5.3 ms
+  at 48 kHz) to avoid zipper noise.
+- **Fade-in**: a route starts at gain 0 and fades in on its first audio. The
+  same happens after any block that ended in an underrun, so audio resuming
+  after a gap does not click in.
+- **Clipping**: the mix is hard-clamped to [-1, 1] and NaNs are zeroed.
+  Clamped samples are counted per output. A soft limiter is **planned**. Hard
+  clipping is audible, and the counter exists so users can see it happening.
+- **Channels**: identity, mono→N (duplicate) and N→mono (average) only. Other
+  layouts are rejected with `ErrFormatMismatch` because a correct downmix
+  needs speaker-position metadata.
+- **Sample rate**: stream and output rates must match, otherwise routing
+  fails with `ErrFormatMismatch`. Resampling is **planned** (Stage 2).
+- **Overrun/underrun**: queues never grow. A write that doesn't fit drops the
+  excess frames for that route only. A render with too few queued frames
+  plays silence for the rest. Both are counted per route.
+
+## Device lifecycle
+
+`Output.Close` models a device disappearing. The stream keeps the route as a
+want, and `Stats` reports it as `Connected: false`. When an output with the
+same `DeviceID` is added, wants are re-attached with their volume, mute and
+counters preserved. If the returning device has a format the stream can't be
+converted to, the route stays disconnected and a warning is logged. This is
+the mechanism the Windows backend will use for Bluetooth disconnects, keyed
+by the stable WASAPI endpoint ID.
+
+## Performance targets
+
+Targets to validate on reference hardware, not results:
+
+- 128–256 frame blocks at 48 kHz stereo (2.7–5.3 ms per block).
+- Zero allocations per block in `Write` and `Render`. **Enforced by tests.**
+- Mixing cost well under 10% of the block period for 32 streams.
+  `BenchmarkRender` measures this.
+- Underruns and overruns are counted, never silent. **Implemented.**
+- End-to-end latency measured per route. **Planned**: needs timestamps and
+  device latency from backends. `BufferedFrames` currently gives the queue's
+  share of it.
+
+Go-specific risk: the garbage collector's stop-the-world pauses are usually
+sub-millisecond, but goroutine scheduling and GC assists can delay a callback.
+Keeping the hot path allocation-free minimizes GC pressure. Backend threads
+will call `runtime.LockOSThread` and register with MMCSS on Windows. If
+profiling on real devices shows missed deadlines attributable to Go, the
+render loop (ring read + mix) is small enough to move into native code
+without changing the API.
+
+## Platform risk assessment
+
+### Windows (first target)
+
+**Capturing one application's audio.** WASAPI supports per-process loopback
+via `ActivateAudioInterfaceAsync` with `VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK`
+and `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`. It can include or exclude
+a process tree, which matters for browsers whose audio runs in a child
+process. Microsoft's ApplicationLoopback sample states a requirement of
+Windows 10 build 20348 or later. This is the documented path, and Stage 3
+starts here.
+
+**Rerouting is not capturing.** Process loopback copies an app's audio; the
+app keeps playing on its original device. Routing Spotify to headphones by
+capture alone therefore plays it twice. The options, each to be validated on
+hardware before choosing:
+
+1. *Capture and mute the source session* via its `ISimpleAudioVolume`. It is
+   **unverified** whether process loopback taps the stream before or after
+   session volume. If after, muting the source also silences the capture and
+   this option fails.
+2. *Per-application default endpoint* through the undocumented
+   `IAudioPolicyConfig` interface, the mechanism behind Windows' "App volume
+   and device preferences" page. This moves the app's own output, so no
+   capture is needed and no latency is added. Risks: it is undocumented, its
+   interface IDs have changed between Windows builds, and some applications
+   only pick up the change when they reopen their audio stream.
+3. *Virtual audio device driver*: the most control, but it requires a signed
+   kernel-mode driver. Its development, signing and support cost is out of
+   scope for the MVP.
+
+Likely outcome to test first: option 2 for "send app X to device Y", with
+the capture path used where Sona must process or duplicate audio (one app on
+two devices, SDK streams, effects). Both would be exposed through the same
+routing API, with the backend reporting which mechanism is in use.
+
+**Clock drift.** A captured stream is clocked by its source device and
+rendered on another device's clock. Even nominally identical 48 kHz clocks
+drift by tens of ppm, which slowly fills or drains the route queue. Drift
+correction (adaptive resampling driven by queue fill) is **planned** and is
+required before capture-based routing can run for hours without periodic
+underruns or overruns.
+
+**Device events.** `IMMNotificationClient` reports endpoint
+arrival and removal, and render calls fail with `AUDCLNT_E_DEVICE_INVALIDATED`
+when a device disappears mid-stream. Both map onto `Output.Close` and
+`AddOutput` with the same endpoint ID.
+
+**Go and COM.** WASAPI is COM. It can be called from Go without cgo through
+`syscall`/`golang.org/x/sys/windows` vtable calls. This keeps the
+no-cgo property but needs careful handling of COM apartments and OS-thread
+affinity. Dependency choice is deferred to Stage 3.
+
+### macOS, Android, iOS
+
+Not started. Known constraints that shape the design:
+
+- macOS: per-process capture via Core Audio process taps (macOS 14.2+),
+  gated by a user permission prompt.
+- Android: `AudioPlaybackCapture` needs MediaProjection consent, and apps can
+  opt out of being captured.
+- iOS: no capture of other apps' audio. Only SDK streams from apps that
+  embed Sona are possible.
+
+See [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md) for status.
+
+## Planned components
+
+| Component            | Responsibility                                                     | Stage |
+| -------------------- | ------------------------------------------------------------------ | ----- |
+| resampler (`dsp`)    | sample-rate conversion per route                                   | 2     |
+| clock / drift        | timestamps, queue-fill-driven ratio adjustment                     | 2–3   |
+| `platform/windows`   | device enumeration, render outputs, process loopback, notifications | 3     |
+| capture manager      | turns platform capture sessions into streams                       | 3     |
+| config persistence   | remembered routes keyed by application identity                    | 4     |
+| C ABI (`bindings/c`) | `c-shared` library for non-Go hosts                                | 5     |
+| desktop app          | consumer UI on the public API; framework choice to be documented   | 4     |
