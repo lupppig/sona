@@ -43,9 +43,11 @@ type ui struct {
 	list    widget.List
 
 	cards map[string]*appCard
+	tabs  map[string]*tabCard
 
 	themeBtns [3]widget.Clickable
 	startup   widget.Bool
+	browsers  widget.Bool
 	reset     widget.Clickable
 
 	iconVolume, iconMuted *widget.Icon
@@ -61,7 +63,7 @@ type appCard struct {
 }
 
 func newUI(base *material.Theme, act actions) *ui {
-	u := &ui{act: act, base: base, cards: map[string]*appCard{}}
+	u := &ui{act: act, base: base, cards: map[string]*appCard{}, tabs: map[string]*tabCard{}}
 	u.list.Axis = layout.Vertical
 	u.iconVolume, _ = widget.NewIcon(icons.AVVolumeUp)
 	u.iconMuted, _ = widget.NewIcon(icons.AVVolumeOff)
@@ -227,6 +229,7 @@ func (u *ui) appsPage(gtx C, s snapshot) D {
 			delete(u.cards, key)
 		}
 	}
+	u.pruneTabs(s)
 	if len(s.Apps) == 0 {
 		return u.emptyState(gtx, "No apps are playing audio",
 			"Apps appear here once they open an audio stream. Start playing something, such as music or a video.")
@@ -277,6 +280,20 @@ func (u *ui) appCard(gtx C, s snapshot, a appView) D {
 		}
 	}
 
+	status := appStatus(s, a)
+	if a.Detached {
+		status = "Not playing audio itself. Its routed tabs:"
+	}
+	// A browser known only through its extension has no audio of its own
+	// to control.
+	controls := func(w layout.Widget) layout.Widget {
+		return func(gtx C) D {
+			if a.Detached {
+				return D{}
+			}
+			return w(gtx)
+		}
+	}
 	return th.surface(gtx, th.p.Surface, 16, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
@@ -286,18 +303,18 @@ func (u *ui) appCard(gtx C, s snapshot, a appView) D {
 						return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx C) D {
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 								layout.Rigid(th.bold(15, a.Name).Layout),
-								layout.Rigid(th.muted(appStatus(s, a)).Layout),
+								layout.Rigid(th.muted(status).Layout),
 							)
 						})
 					}),
-					layout.Rigid(func(gtx C) D {
+					layout.Rigid(controls(func(gtx C) D {
 						icon, desc := u.iconVolume, "Mute "+a.Name
 						if a.Muted {
 							icon, desc = u.iconMuted, "Unmute "+a.Name
 						}
 						return th.iconButton(gtx, &c.mute, icon, desc, a.Muted)
-					}),
-					layout.Rigid(func(gtx C) D {
+					})),
+					layout.Rigid(controls(func(gtx C) D {
 						return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
 							gtx.Constraints.Min.X = gtx.Dp(160)
 							gtx.Constraints.Max.X = gtx.Constraints.Min.X
@@ -308,16 +325,16 @@ func (u *ui) appCard(gtx C, s snapshot, a appView) D {
 							}
 							return sl.Layout(gtx)
 						})
-					}),
-					layout.Rigid(func(gtx C) D {
+					})),
+					layout.Rigid(controls(func(gtx C) D {
 						gtx.Constraints.Min.X = gtx.Dp(44)
 						return layout.E.Layout(gtx, th.label(13, fmt.Sprintf("%d%%", int(math.Round(float64(c.volume.Value)*100)))).Layout)
-					}),
+					})),
 				)
 			}),
-			layout.Rigid(func(gtx C) D {
+			layout.Rigid(controls(func(gtx C) D {
 				return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D { return u.routeChips(gtx, s, a, c, devices) })
-			}),
+			})),
 			layout.Rigid(func(gtx C) D {
 				if a.Err == "" {
 					return D{}
@@ -327,6 +344,12 @@ func (u *ui) appCard(gtx C, s snapshot, a appView) D {
 					l.Color = th.p.Danger
 					return l.Layout(gtx)
 				})
+			}),
+			layout.Rigid(func(gtx C) D {
+				if a.Browser == nil {
+					return D{}
+				}
+				return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return u.browserTabs(gtx, s, a.Browser) })
 			}),
 		)
 	})
@@ -469,6 +492,11 @@ func (u *ui) settingsPage(gtx C, s snapshot) D {
 	} else {
 		u.startup.Value = s.StartWithWindows
 	}
+	if u.browsers.Update(gtx) {
+		u.act.SetBrowserIntegration(u.browsers.Value)
+	} else {
+		u.browsers.Value = s.BrowserIntegration
+	}
 	if u.reset.Clicked(gtx) {
 		u.act.ResetRoutes()
 	}
@@ -488,18 +516,20 @@ func (u *ui) settingsPage(gtx C, s snapshot) D {
 				if !s.StartupSupported {
 					return D{}
 				}
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx C) D {
-						sw := material.Switch(th.Theme, &u.startup, "Start Sona when I sign in")
-						sw.Color.Enabled = th.p.Accent
-						sw.Color.Disabled = th.p.Muted
-						sw.Color.Track = th.p.Border
-						return sw.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx C) D {
-						return layout.Inset{Left: 10}.Layout(gtx, th.label(14, "Start Sona when I sign in").Layout)
-					}),
-				)
+				return u.switchRow(gtx, &u.startup, "Start Sona when I sign in")
+			})
+		},
+		func(gtx C) D {
+			desc := "Browsers play all tabs as one app. With Sona's browser extension, route single tabs: " +
+				"click Sona in the browser's toolbar on a tab. Turn this on to see and control routed tabs here."
+			if !s.BrowserSupported {
+				desc = "Unavailable: Sona couldn't set up its connection for browsers. See the log for details."
+			}
+			return u.section(gtx, "Browser tabs", desc, func(gtx C) D {
+				if !s.BrowserSupported {
+					return D{}
+				}
+				return u.switchRow(gtx, &u.browsers, "Connect the browser extension")
 			})
 		},
 		func(gtx C) D {
@@ -519,6 +549,23 @@ func (u *ui) settingsPage(gtx C, s snapshot) D {
 		},
 	}
 	return u.scroll(gtx, len(sections), func(gtx C, i int) D { return sections[i](gtx) })
+}
+
+// switchRow is a switch with its label beside it.
+func (u *ui) switchRow(gtx C, b *widget.Bool, label string) D {
+	th := u.th
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx C) D {
+			sw := material.Switch(th.Theme, b, label)
+			sw.Color.Enabled = th.p.Accent
+			sw.Color.Disabled = th.p.Muted
+			sw.Color.Track = th.p.Border
+			return sw.Layout(gtx)
+		}),
+		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Left: 10}.Layout(gtx, th.label(14, label).Layout)
+		}),
+	)
 }
 
 func (u *ui) section(gtx C, title, desc string, body layout.Widget) D {

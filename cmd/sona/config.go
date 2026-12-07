@@ -27,6 +27,9 @@ type config struct {
 	// DeviceNames remembers device names, so routes to a device that is
 	// unplugged can still be shown by name.
 	DeviceNames map[string]string `json:"deviceNames,omitempty"`
+	// BrowserIntegration lets browsers start Sona to connect its
+	// extension. It is registered again at startup in case Sona moved.
+	BrowserIntegration bool `json:"browserIntegration,omitempty"`
 }
 
 func defaultConfig() config {

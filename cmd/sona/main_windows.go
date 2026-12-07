@@ -26,6 +26,11 @@ import (
 const maxLogSize = 1 << 20
 
 func main() {
+	// A browser starting Sona to connect its extension passes arguments
+	// the flag package would reject, so this comes first.
+	if isBrowserHostLaunch(os.Args) {
+		os.Exit(runBrowserHost(os.Args))
+	}
 	cfgDir, _ := os.UserConfigDir()
 	cfgPath := flag.String("config", filepath.Join(cfgDir, "Sona", "config.json"), "settings `file`")
 	background := flag.Bool("background", false, "start minimized, as when started at sign-in")
@@ -44,7 +49,11 @@ func main() {
 		log.Error("settings unreadable", "err", cfgErr)
 		*cfgPath += ".new"
 	}
-	ctl, err := newController(cfg, *cfgPath, logPath, log)
+	socket, err := browserSocketPath()
+	if err != nil {
+		log.Warn("browser extensions can't connect", "err", err)
+	}
+	ctl, err := newController(cfg, *cfgPath, logPath, socket, log)
 	if err != nil {
 		log.Error("startup failed", "err", err)
 		showError("Sona couldn't start: " + err.Error())

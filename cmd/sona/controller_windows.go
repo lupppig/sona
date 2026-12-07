@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lupppig/sona"
+	"github.com/lupppig/sona/cmd/sona/internal/browser"
 	"github.com/lupppig/sona/platform/wasapi"
 )
 
@@ -25,10 +27,11 @@ const refreshInterval = 500 * time.Millisecond
 // they make COM calls that can take tens of milliseconds; the UI never
 // waits for them.
 type controller struct {
-	engine  *sona.Engine
-	backend *wasapi.Backend
-	router  *wasapi.Router
-	log     *slog.Logger
+	engine   *sona.Engine
+	backend  *wasapi.Backend
+	router   *wasapi.Router
+	browsers *browser.Server // nil if browsers can't connect
+	log      *slog.Logger
 
 	cfgPath, logPath string
 	invalidate       func()
@@ -42,9 +45,12 @@ type controller struct {
 	snap    snapshot
 	notice  string
 	volumes map[string]float32 // pending volume changes, coalesced
+	tabVols map[[2]int]float32 // pending tab volume changes, by browser and tab
 }
 
-func newController(cfg config, cfgPath, logPath string, log *slog.Logger) (*controller, error) {
+// newController starts the engine, devices and router, and listens for
+// browser extensions on browserSocket if it isn't empty.
+func newController(cfg config, cfgPath, logPath, browserSocket string, log *slog.Logger) (*controller, error) {
 	engine, err := sona.New(sona.Config{Logger: log})
 	if err != nil {
 		return nil, err
@@ -74,6 +80,21 @@ func newController(cfg config, cfgPath, logPath string, log *slog.Logger) (*cont
 		stop:       make(chan struct{}),
 		cfg:        cfg,
 		volumes:    map[string]float32{},
+		tabVols:    map[[2]int]float32{},
+	}
+	if browserSocket != "" {
+		// Browser integration is an extra; Sona works without it.
+		if c.browsers, err = browser.Listen(browserSocket, c.refresh, log); err != nil {
+			log.Warn("browser extensions can't connect", "err", err)
+		}
+	}
+	if cfg.BrowserIntegration {
+		if exe, err := os.Executable(); err == nil && !browserHostRegistered(exe) {
+			// Sona moved since integration was turned on.
+			if err := registerBrowserHost(exe); err != nil {
+				log.Warn("registering with browsers failed", "err", err)
+			}
+		}
 	}
 	c.refresh()
 	c.done.Add(2)
@@ -102,6 +123,9 @@ func (c *controller) Theme() string {
 func (c *controller) Close() {
 	close(c.stop)
 	c.done.Wait()
+	if c.browsers != nil {
+		c.browsers.Close()
+	}
 	c.router.Close()
 	c.backend.Close()
 	c.engine.Close()
@@ -167,13 +191,15 @@ func (c *controller) refresh() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := snapshot{
-		Theme:            c.cfg.Theme,
-		StartWithWindows: startupEnabled(),
-		StartupSupported: startupCommand() != "",
-		Version:          version,
-		LogPath:          c.logPath,
-		ConfigPath:       c.cfgPath,
-		Notice:           c.notice,
+		Theme:              c.cfg.Theme,
+		StartWithWindows:   startupEnabled(),
+		StartupSupported:   startupCommand() != "",
+		BrowserIntegration: c.cfg.BrowserIntegration,
+		BrowserSupported:   c.browsers != nil && startupCommand() != "",
+		Version:            version,
+		LogPath:            c.logPath,
+		ConfigPath:         c.cfgPath,
+		Notice:             c.notice,
 	}
 	names := map[sona.DeviceID]string{}
 	namesChanged := false
@@ -221,6 +247,7 @@ func (c *controller) refresh() {
 		}
 		s.Apps = append(s.Apps, v)
 	}
+	c.addBrowsers(&s)
 	for _, st := range stats.Streams {
 		sv := streamView{Name: st.Name}
 		for _, r := range st.Routes {
@@ -236,6 +263,35 @@ func (c *controller) refresh() {
 		c.saveLocked()
 	}
 	c.invalidate()
+}
+
+// addBrowsers attaches each connected browser's tabs to the browser's own
+// card, or adds a card for a browser that isn't playing audio itself.
+func (c *controller) addBrowsers(s *snapshot) {
+	if c.browsers == nil {
+		return
+	}
+	for _, b := range c.browsers.Browsers() {
+		bv := &browserView{ID: b.ID, OtherAudible: b.State.OtherAudible}
+		for _, t := range b.State.Tabs {
+			bv.Tabs = append(bv.Tabs, tabView{
+				ID: t.ID, Title: t.Title, Site: t.Site, Volume: float32(t.Volume), Muted: t.Muted,
+				Devices: t.Devices, Err: t.Error,
+			})
+		}
+		i := slices.IndexFunc(s.Apps, func(a appView) bool {
+			return b.Executable != "" && strings.EqualFold(a.Key, b.Executable)
+		})
+		if i < 0 {
+			key := b.Executable
+			if key == "" {
+				key = fmt.Sprintf("browser:%d", b.ID)
+			}
+			s.Apps = append(s.Apps, appView{Key: key, Name: b.State.Browser, Detached: true})
+			i = len(s.Apps) - 1
+		}
+		s.Apps[i].Browser = bv
+	}
 }
 
 // saveLocked persists the config. The caller holds c.mu.
@@ -295,6 +351,66 @@ func (c *controller) SetMuted(app string, muted bool) {
 		if err := c.router.SetMuted(app, muted); err != nil {
 			c.fail("Couldn't change mute", err)
 		}
+	})
+}
+
+// sendTab sends a command to a browser's extension.
+func (c *controller) sendTab(browserID int, cmd browser.Command) {
+	if c.browsers == nil {
+		return
+	}
+	if err := c.browsers.Send(browserID, cmd); err != nil {
+		c.fail("Couldn't change the tab", err)
+	}
+}
+
+func (c *controller) SetTabRoute(browserID, tab int, devices []string) {
+	c.do(func() { c.sendTab(browserID, browser.Command{Type: browser.RouteTab, TabID: tab, Devices: devices}) })
+}
+
+func (c *controller) SetTabVolume(browserID, tab int, v float32) {
+	key := [2]int{browserID, tab}
+	c.mu.Lock()
+	_, queued := c.tabVols[key]
+	c.tabVols[key] = v
+	c.mu.Unlock()
+	if queued {
+		return // the queued job will send the latest value
+	}
+	c.do(func() {
+		c.mu.Lock()
+		v := c.tabVols[key]
+		delete(c.tabVols, key)
+		c.mu.Unlock()
+		c.sendTab(browserID, browser.Command{Type: browser.SetVolume, TabID: tab, Volume: float64(v)})
+	})
+}
+
+func (c *controller) SetTabMuted(browserID, tab int, muted bool) {
+	c.do(func() { c.sendTab(browserID, browser.Command{Type: browser.SetMuted, TabID: tab, Muted: muted}) })
+}
+
+// SetBrowserIntegration registers or unregisters Sona with browsers, so
+// that its extension can start Sona's native messaging host.
+func (c *controller) SetBrowserIntegration(on bool) {
+	c.do(func() {
+		var err error
+		if on {
+			var exe string
+			if exe, err = os.Executable(); err == nil {
+				err = registerBrowserHost(exe)
+			}
+		} else {
+			err = unregisterBrowserHost()
+		}
+		if err != nil {
+			c.fail("Couldn't change browser integration", err)
+			return
+		}
+		c.mu.Lock()
+		c.cfg.BrowserIntegration = on
+		c.saveLocked()
+		c.mu.Unlock()
 	})
 }
 

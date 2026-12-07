@@ -16,9 +16,14 @@ type snapshot struct {
 	Theme            string
 	StartWithWindows bool
 	StartupSupported bool
-	Version          string
-	LogPath          string
-	ConfigPath       string
+	// BrowserIntegration is whether browsers may start Sona to connect
+	// its extension; BrowserSupported is false if they can't (Sona can't
+	// locate its own executable).
+	BrowserIntegration bool
+	BrowserSupported   bool
+	Version            string
+	LogPath            string
+	ConfigPath         string
 	// Notice is an error to show until dismissed.
 	Notice string
 }
@@ -35,6 +40,31 @@ type appView struct {
 	// on the Windows default.
 	Route []string
 	Err   string
+	// Browser is set for a browser whose Sona extension is connected.
+	Browser *browserView
+	// Detached marks a browser known only through its extension: it isn't
+	// playing audio itself, so only its tabs can be controlled.
+	Detached bool
+}
+
+type browserView struct {
+	ID   int // the extension's connection, for tab actions
+	Tabs []tabView
+	// OtherAudible counts tabs playing that the user hasn't routed.
+	OtherAudible int
+}
+
+// tabView is a browser tab the user routed with the extension.
+type tabView struct {
+	ID     int
+	Title  string
+	Site   string
+	Volume float32
+	Muted  bool
+	// Devices names the devices it plays on; empty means the browser
+	// plays it normally.
+	Devices []string
+	Err     string
 }
 
 type deviceView struct {
@@ -69,6 +99,12 @@ type actions interface {
 	SetRoute(app string, devices []string)
 	SetVolume(app string, v float32)
 	SetMuted(app string, muted bool)
+	// Tab actions apply to tabs routed in the browser; devices are named
+	// as Windows names them, which is how the extension matches them.
+	SetTabRoute(browser, tab int, devices []string)
+	SetTabVolume(browser, tab int, v float32)
+	SetTabMuted(browser, tab int, muted bool)
+	SetBrowserIntegration(on bool)
 	SetTheme(theme string)
 	SetStartWithWindows(on bool)
 	ResetRoutes()
@@ -76,9 +112,10 @@ type actions interface {
 }
 
 // toggleDevice returns the route after the user selects or deselects
-// device id. The first device in a route plays the application itself and
-// the others play copies, so selecting appends a copy and deselecting the
-// first promotes the next one.
+// device id. The first device in an application's route plays the
+// application itself and the others play copies, so selecting appends a
+// copy and deselecting the first promotes the next one. Tabs use it with
+// device names, where the order doesn't matter.
 func toggleDevice(route []string, id string) []string {
 	if i := slices.Index(route, id); i >= 0 {
 		return slices.Delete(slices.Clone(route), i, i+1)

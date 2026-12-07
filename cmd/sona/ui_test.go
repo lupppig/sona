@@ -24,6 +24,7 @@ import (
 
 type call struct {
 	name, app string
+	tab       int
 	route     []string
 	muted     bool
 }
@@ -39,10 +40,20 @@ func (f *fakeActions) SetVolume(app string, v float32) {
 func (f *fakeActions) SetMuted(app string, m bool) {
 	f.calls = append(f.calls, call{name: "mute", app: app, muted: m})
 }
-func (f *fakeActions) SetTheme(string)          { f.calls = append(f.calls, call{name: "theme"}) }
-func (f *fakeActions) SetStartWithWindows(bool) { f.calls = append(f.calls, call{name: "startup"}) }
-func (f *fakeActions) ResetRoutes()             { f.calls = append(f.calls, call{name: "reset"}) }
-func (f *fakeActions) DismissNotice()           { f.calls = append(f.calls, call{name: "dismiss"}) }
+func (f *fakeActions) SetTabRoute(browser, tab int, devices []string) {
+	f.calls = append(f.calls, call{name: "tab-route", tab: tab, route: devices})
+}
+func (f *fakeActions) SetTabVolume(browser, tab int, v float32) {
+	f.calls = append(f.calls, call{name: "tab-volume", tab: tab})
+}
+func (f *fakeActions) SetTabMuted(browser, tab int, m bool) {
+	f.calls = append(f.calls, call{name: "tab-mute", tab: tab, muted: m})
+}
+func (f *fakeActions) SetBrowserIntegration(bool) { f.calls = append(f.calls, call{name: "browsers"}) }
+func (f *fakeActions) SetTheme(string)            { f.calls = append(f.calls, call{name: "theme"}) }
+func (f *fakeActions) SetStartWithWindows(bool)   { f.calls = append(f.calls, call{name: "startup"}) }
+func (f *fakeActions) ResetRoutes()               { f.calls = append(f.calls, call{name: "reset"}) }
+func (f *fakeActions) DismissNotice()             { f.calls = append(f.calls, call{name: "dismiss"}) }
 
 type harness struct {
 	t      *testing.T
@@ -232,5 +243,45 @@ func TestEmptyStateAndNotice(t *testing.T) {
 	h.click("Dismiss")
 	if c := h.lastCall(); c.name != "dismiss" {
 		t.Fatalf("dismiss requested %+v", c)
+	}
+}
+
+func TestBrowserTabs(t *testing.T) {
+	s := testSnapshot()
+	s.Apps = []appView{{
+		Key: `C:\Brave\brave.exe`, Name: "Brave", Detached: true,
+		Browser: &browserView{ID: 1, OtherAudible: 2, Tabs: []tabView{
+			{ID: 7, Title: "Lofi radio", Site: "youtube.com", Volume: 1, Devices: []string{"Speakers"}},
+		}},
+	}}
+	h := newHarness(t, s)
+	if !h.has("Lofi radio") || !h.has("2 other tabs are playing") {
+		t.Fatal("routed tab or the count of other tabs is missing")
+	}
+	if h.has("Mute Brave") {
+		t.Error("a browser known only through its extension shows app controls")
+	}
+	h.click("Headphones")
+	if c := h.lastCall(); c.name != "tab-route" || c.tab != 7 || !slices.Equal(c.route, []string{"Speakers", "Headphones"}) {
+		t.Fatalf("adding Headphones requested %+v", c)
+	}
+	h.click("Browser default")
+	if c := h.lastCall(); c.name != "tab-route" || len(c.route) != 0 {
+		t.Fatalf("Browser default requested %+v", c)
+	}
+	h.click("Mute tab Lofi radio")
+	if c := h.lastCall(); c.name != "tab-mute" || !c.muted || c.tab != 7 {
+		t.Fatalf("mute requested %+v", c)
+	}
+}
+
+func TestBrowserIntegrationSwitch(t *testing.T) {
+	s := testSnapshot()
+	s.BrowserSupported = true
+	h := newHarness(t, s)
+	h.click("Settings")
+	h.click("Connect the browser extension")
+	if c := h.lastCall(); c.name != "browsers" {
+		t.Fatalf("switch requested %+v", c)
 	}
 }

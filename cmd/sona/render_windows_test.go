@@ -26,6 +26,13 @@ func TestRenderPages(t *testing.T) {
 	}
 	s := testSnapshot()
 	s.Apps = append(s.Apps, appView{
+		Key: `C:\Apps\brave.exe`, Name: "Brave", Playing: true, Volume: 1, PlayingOn: []string{"Speakers"},
+		Browser: &browserView{ID: 1, OtherAudible: 2, Tabs: []tabView{
+			{ID: 7, Title: "Lofi hip hop radio - beats to relax to", Site: "youtube.com", Volume: 0.7, Devices: []string{"Headphones"}},
+			{ID: 9, Title: "Podcast episode 42", Site: "open.spotify.com", Volume: 1, Muted: true,
+				Devices: []string{"Speakers", "Bluetooth Earbuds"}, Err: "Not connected: Bluetooth Earbuds"},
+		}},
+	}, appView{
 		Key: `C:\Apps\chrome.exe`, Name: "Google Chrome", Playing: true, Volume: 0.45,
 		Route: []string{"{hp}", "{spk}"}, PlayingOn: []string{"Headphones"},
 	}, appView{
@@ -35,6 +42,7 @@ func TestRenderPages(t *testing.T) {
 	s.Devices = append(s.Devices, deviceView{ID: "{bt}", Name: "Bluetooth Earbuds"})
 	s.Devices[1].Copies = 1
 	s.Streams = []streamView{{Name: "chrome.exe", Routes: []routeView{{Device: "{spk}", Connected: true, Buffered: 1440, DriftPPM: 41}}}}
+	s.BrowserSupported, s.BrowserIntegration = true, true
 	s.LogPath, s.ConfigPath = `C:\Users\you\AppData\Local\Sona\sona.log`, `C:\Users\you\AppData\Roaming\Sona\config.json`
 
 	const w, h = 1000, 680
