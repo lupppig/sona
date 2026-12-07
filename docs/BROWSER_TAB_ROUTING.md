@@ -1,11 +1,15 @@
 # Per-tab browser routing: plan
 
-Status: phases 1 and 2 **implemented, not yet verified in a browser**.
+Status: phases 1 and 2 **implemented, and verified in Brave** on
+Windows (2026-12-07): tabs played on different outputs, routed from the
+extension. Brave supports `tabCapture` and
+offscreen documents, and reads native messaging hosts from
+`HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts`.
 The extension is in `browser/chromium`, and the app side in `cmd/sona`. The
 decisions are recorded in
-[ADR 0004](adr/0004-browser-tabs-through-an-extension.md). The spike's
-questions below are still open until someone runs it in Brave; they go
-into the platform matrix when answered.
+[ADR 0004](adr/0004-browser-tabs-through-an-extension.md). Risk 1
+below is answered; the others (latency, drift, protected media, cost)
+are still to be measured.
 
 ## Problem
 
