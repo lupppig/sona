@@ -797,31 +797,45 @@ func TestConcurrentUse(t *testing.T) {
 }
 
 func BenchmarkRender(b *testing.B) {
-	for _, n := range []int{1, 8, 32} {
-		b.Run(strconv.Itoa(n)+"streams", func(b *testing.B) {
-			e := newEngine(b, sona.Config{})
-			o := addOutput(b, e, "out", stereo48)
-			var streams []*sona.Stream
-			for i := 0; i < n; i++ {
-				s := openStream(b, e, "s", stereo48)
-				if err := s.SetOutputs("out"); err != nil {
-					b.Fatal(err)
+	kinds := []struct {
+		name string
+		cfg  sona.StreamConfig
+	}{
+		{"direct", sona.StreamConfig{Format: stereo48}},
+		{"resampled", sona.StreamConfig{Format: sona.Format{SampleRate: 44100, Channels: 2}}},
+		{"live", sona.StreamConfig{Format: stereo48, TargetLatency: time.Millisecond}},
+	}
+	for _, kind := range kinds {
+		for _, n := range []int{1, 8, 32} {
+			b.Run(kind.name+"/"+strconv.Itoa(n)+"streams", func(b *testing.B) {
+				e := newEngine(b, sona.Config{})
+				o := addOutput(b, e, "out", stereo48)
+				var streams []*sona.Stream
+				for i := 0; i < n; i++ {
+					s, err := e.OpenStream(kind.cfg)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if err := s.SetOutputs("out"); err != nil {
+						b.Fatal(err)
+					}
+					streams = append(streams, s)
 				}
-				streams = append(streams, s)
-			}
-			in := constant(block, 2, 0.01)
-			out := make([]float32, block*2)
-			b.ReportAllocs()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				b.StopTimer()
-				for _, s := range streams {
-					_ = s.Write(in)
+				// Enough input per block for any of the route kinds.
+				in := constant(block+64, 2, 0.01)
+				out := make([]float32, block*2)
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					b.StopTimer()
+					for _, s := range streams {
+						_ = s.Write(in)
+					}
+					b.StartTimer()
+					o.Render(out)
 				}
-				b.StartTimer()
-				o.Render(out)
-			}
-		})
+			})
+		}
 	}
 }
 
