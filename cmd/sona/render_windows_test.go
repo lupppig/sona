@@ -1,0 +1,72 @@
+//go:build windows && (amd64 || arm64)
+
+package main
+
+import (
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"gioui.org/gpu/headless"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+	"gioui.org/widget/material"
+)
+
+// TestRenderPages renders every page in both themes offscreen with the
+// GPU renderer the app uses, and writes PNGs to $SONA_UI_SNAPSHOTS for
+// review. It is skipped unless that variable is set.
+func TestRenderPages(t *testing.T) {
+	dir := os.Getenv("SONA_UI_SNAPSHOTS")
+	if dir == "" {
+		t.Skip("set SONA_UI_SNAPSHOTS to a directory to render the UI")
+	}
+	s := testSnapshot()
+	s.Apps = append(s.Apps, appView{
+		Key: `C:\Apps\chrome.exe`, Name: "Google Chrome", Playing: true, Volume: 0.45,
+		Route: []string{"{hp}", "{spk}"}, PlayingOn: []string{"Headphones"},
+	}, appView{
+		Key: `C:\Apps\game.exe`, Name: "Game", Volume: 1, Muted: true,
+		Route: []string{"{bt}"}, Err: "Couldn't apply this route: device not found",
+	})
+	s.Devices = append(s.Devices, deviceView{ID: "{bt}", Name: "Bluetooth Earbuds"})
+	s.Devices[1].Copies = 1
+	s.Streams = []streamView{{Name: "chrome.exe", Routes: []routeView{{Device: "{spk}", Connected: true, Buffered: 1440, DriftPPM: 41}}}}
+	s.LogPath, s.ConfigPath = `C:\Users\you\AppData\Local\Sona\sona.log`, `C:\Users\you\AppData\Roaming\Sona\config.json`
+
+	const w, h = 1000, 680
+	win, err := headless.NewWindow(w, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer win.Release()
+	for _, dark := range []bool{false, true} {
+		for p := range pageNames {
+			u := newUI(material.NewTheme(), &fakeActions{})
+			u.page = page(p)
+			ops := new(op.Ops)
+			gtx := layout.Context{Ops: ops, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(w, h))}
+			u.Layout(gtx, s, dark)
+			if err := win.Frame(ops); err != nil {
+				t.Fatal(err)
+			}
+			img := image.NewRGBA(image.Rect(0, 0, w, h))
+			if err := win.Screenshot(img); err != nil {
+				t.Fatal(err)
+			}
+			name := pageNames[p]
+			if dark {
+				name += "-dark"
+			}
+			f, err := os.Create(filepath.Join(dir, name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			png.Encode(f, img)
+			f.Close()
+		}
+	}
+}

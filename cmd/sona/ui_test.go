@@ -1,0 +1,236 @@
+package main
+
+import (
+	"image"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"gioui.org/f32"
+	"gioui.org/io/input"
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+	"gioui.org/widget/material"
+)
+
+// These tests drive the UI the way a user does: they lay out a snapshot,
+// find controls through the semantic tree (what a screen reader sees) and
+// click them with synthetic pointer or keyboard input, then check which
+// action the UI asked for. They need no window or GPU.
+
+type call struct {
+	name, app string
+	route     []string
+	muted     bool
+}
+
+type fakeActions struct{ calls []call }
+
+func (f *fakeActions) SetRoute(app string, devices []string) {
+	f.calls = append(f.calls, call{name: "route", app: app, route: devices})
+}
+func (f *fakeActions) SetVolume(app string, v float32) {
+	f.calls = append(f.calls, call{name: "volume", app: app})
+}
+func (f *fakeActions) SetMuted(app string, m bool) {
+	f.calls = append(f.calls, call{name: "mute", app: app, muted: m})
+}
+func (f *fakeActions) SetTheme(string)          { f.calls = append(f.calls, call{name: "theme"}) }
+func (f *fakeActions) SetStartWithWindows(bool) { f.calls = append(f.calls, call{name: "startup"}) }
+func (f *fakeActions) ResetRoutes()             { f.calls = append(f.calls, call{name: "reset"}) }
+func (f *fakeActions) DismissNotice()           { f.calls = append(f.calls, call{name: "dismiss"}) }
+
+type harness struct {
+	t      *testing.T
+	ui     *ui
+	act    *fakeActions
+	router input.Router
+	snap   snapshot
+	now    time.Time
+}
+
+func newHarness(t *testing.T, s snapshot) *harness {
+	act := &fakeActions{}
+	h := &harness{t: t, ui: newUI(material.NewTheme(), act), act: act, snap: s, now: time.Unix(1e9, 0)}
+	h.frame()
+	return h
+}
+
+func (h *harness) frame() {
+	h.now = h.now.Add(16 * time.Millisecond)
+	gtx := layout.Context{
+		Ops:         new(op.Ops),
+		Now:         h.now,
+		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Constraints: layout.Exact(image.Pt(1000, 680)),
+		Source:      h.router.Source(),
+	}
+	h.ui.Layout(gtx, h.snap, false)
+	h.router.Frame(gtx.Ops)
+}
+
+// find returns the bounds of the clickable control whose label or
+// description contains text.
+func (h *harness) find(text string) image.Rectangle {
+	h.t.Helper()
+	var found []image.Rectangle
+	var walk func(n input.SemanticNode, clickable *input.SemanticNode)
+	walk = func(n input.SemanticNode, clickable *input.SemanticNode) {
+		if n.Desc.Gestures&input.ClickGesture != 0 {
+			clickable = &n
+		}
+		if clickable != nil && (strings.Contains(n.Desc.Label, text) || strings.Contains(n.Desc.Description, text)) {
+			found = append(found, clickable.Desc.Bounds)
+		}
+		for _, c := range n.Children {
+			walk(c, clickable)
+		}
+	}
+	for _, n := range h.router.AppendSemantics(nil) {
+		walk(n, nil)
+	}
+	if len(found) == 0 {
+		h.t.Fatalf("no clickable control labelled %q", text)
+	}
+	return found[0]
+}
+
+func (h *harness) has(text string) bool {
+	var walk func(n input.SemanticNode) bool
+	walk = func(n input.SemanticNode) bool {
+		if strings.Contains(n.Desc.Label, text) || strings.Contains(n.Desc.Description, text) {
+			return true
+		}
+		return slices.ContainsFunc(n.Children, walk)
+	}
+	return slices.ContainsFunc(h.router.AppendSemantics(nil), walk)
+}
+
+func (h *harness) click(text string) {
+	h.t.Helper()
+	b := h.find(text)
+	p := f32.Pt(float32(b.Min.X+b.Max.X)/2, float32(b.Min.Y+b.Max.Y)/2)
+	h.router.Queue(
+		pointer.Event{Kind: pointer.Press, Position: p, Buttons: pointer.ButtonPrimary, Source: pointer.Mouse},
+		pointer.Event{Kind: pointer.Release, Position: p, Source: pointer.Mouse},
+	)
+	h.frame()
+}
+
+func (h *harness) lastCall() call {
+	h.t.Helper()
+	if len(h.act.calls) == 0 {
+		h.t.Fatal("no action was requested")
+	}
+	return h.act.calls[len(h.act.calls)-1]
+}
+
+func testSnapshot() snapshot {
+	return snapshot{
+		Apps: []appView{{
+			Key: `C:\Apps\Spotify.exe`, Name: "Spotify", Playing: true, Volume: 0.8,
+			PlayingOn: []string{"Speakers"},
+		}},
+		Devices: []deviceView{
+			{ID: "{spk}", Name: "Speakers", Format: "48 kHz · stereo", Default: true, Connected: true},
+			{ID: "{hp}", Name: "Headphones", Format: "48 kHz · stereo", Connected: true},
+		},
+		Theme: themeSystem, StartupSupported: true, Default: "Speakers",
+	}
+}
+
+func TestClickingDevicesBuildsRoute(t *testing.T) {
+	h := newHarness(t, testSnapshot())
+	h.click("Headphones")
+	if c := h.lastCall(); c.name != "route" || c.app != `C:\Apps\Spotify.exe` || !slices.Equal(c.route, []string{"{hp}"}) {
+		t.Fatalf("clicking Headphones requested %+v", c)
+	}
+
+	// The controller reports the route back; adding a second device makes
+	// it a copy, and "Windows default" clears the route.
+	h.snap.Apps[0].Route = []string{"{hp}"}
+	h.frame()
+	if !h.has("MAIN") {
+		t.Error("the main device is not marked")
+	}
+	h.click("Speakers")
+	if c := h.lastCall(); !slices.Equal(c.route, []string{"{hp}", "{spk}"}) {
+		t.Fatalf("adding Speakers requested %+v", c)
+	}
+	h.click("Windows default")
+	if c := h.lastCall(); c.name != "route" || len(c.route) != 0 {
+		t.Fatalf("Windows default requested %+v", c)
+	}
+}
+
+func TestMuteButton(t *testing.T) {
+	h := newHarness(t, testSnapshot())
+	h.click("Mute Spotify")
+	if c := h.lastCall(); c.name != "mute" || !c.muted {
+		t.Fatalf("mute button requested %+v", c)
+	}
+	h.snap.Apps[0].Muted = true
+	h.frame()
+	h.click("Unmute Spotify")
+	if c := h.lastCall(); c.name != "mute" || c.muted {
+		t.Fatalf("unmute button requested %+v", c)
+	}
+}
+
+func TestNavigation(t *testing.T) {
+	h := newHarness(t, testSnapshot())
+	h.click("Devices")
+	if !h.has("48 kHz · stereo") {
+		t.Error("Devices page does not show device formats")
+	}
+	h.click("Settings")
+	h.click("Reset all routes")
+	if c := h.lastCall(); c.name != "reset" {
+		t.Fatalf("reset button requested %+v", c)
+	}
+	h.click("Dark")
+	if c := h.lastCall(); c.name != "theme" {
+		t.Fatalf("theme button requested %+v", c)
+	}
+}
+
+// TestKeyboardReachesControls checks that the mute button can be reached
+// with Tab and pressed with the keyboard.
+func TestKeyboardReachesControls(t *testing.T) {
+	h := newHarness(t, testSnapshot())
+	for i := 0; i < 20; i++ {
+		h.router.MoveFocus(key.FocusForward)
+		h.frame()
+		h.router.ClickFocus()
+		h.frame()
+		for _, c := range h.act.calls {
+			if c.name == "mute" {
+				return
+			}
+		}
+		if h.ui.page != pageApps {
+			// Focus passed over a navigation button; go back to the apps.
+			h.ui.page = pageApps
+			h.frame()
+		}
+	}
+	t.Fatalf("mute button not reachable by keyboard; actions: %+v", h.act.calls)
+}
+
+func TestEmptyStateAndNotice(t *testing.T) {
+	s := testSnapshot()
+	s.Apps = nil
+	s.Notice = "Couldn't change the volume"
+	h := newHarness(t, s)
+	if !h.has("No apps are playing audio") {
+		t.Error("empty state missing")
+	}
+	h.click("Dismiss")
+	if c := h.lastCall(); c.name != "dismiss" {
+		t.Fatalf("dismiss requested %+v", c)
+	}
+}

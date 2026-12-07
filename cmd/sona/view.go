@@ -1,0 +1,86 @@
+package main
+
+import "slices"
+
+// snapshot is everything the UI draws, built by the controller from the
+// engine and Windows a few times a second. The UI only reads it and calls
+// the controller's actions, so it never touches audio APIs on the UI
+// goroutine.
+type snapshot struct {
+	Apps    []appView
+	Devices []deviceView
+	Streams []streamView // capture streams, for diagnostics
+	// Default is the name of the Windows default output device.
+	Default string
+
+	Theme            string
+	StartWithWindows bool
+	StartupSupported bool
+	LogPath          string
+	ConfigPath       string
+	// Notice is an error to show until dismissed.
+	Notice string
+}
+
+type appView struct {
+	Key     string // executable path
+	Name    string
+	Playing bool
+	Volume  float32
+	Muted   bool
+	// PlayingOn names the devices the application is playing on.
+	PlayingOn []string
+	// Route lists the device IDs Sona plays it on; empty means it is left
+	// on the Windows default.
+	Route []string
+	Err   string
+}
+
+type deviceView struct {
+	ID        string
+	Name      string
+	Format    string
+	Default   bool
+	Connected bool
+	// Copies is how many streams Sona is playing there, and Clipped how
+	// many samples it had to clip when mixing them.
+	Copies  int
+	Clipped uint64
+}
+
+type streamView struct {
+	Name   string
+	Routes []routeView
+}
+
+type routeView struct {
+	Device    string
+	Connected bool
+	Buffered  int
+	Underruns uint64
+	Overruns  uint64
+	DriftPPM  float64
+}
+
+// actions are what the UI can ask for. Implementations must not block:
+// they queue work and report failures through snapshot.Notice.
+type actions interface {
+	SetRoute(app string, devices []string)
+	SetVolume(app string, v float32)
+	SetMuted(app string, muted bool)
+	SetTheme(theme string)
+	SetStartWithWindows(on bool)
+	ResetRoutes()
+	DismissNotice()
+}
+
+// toggleDevice returns the route after the user selects or deselects
+// device id. The first device in a route plays the application itself and
+// the others play copies, so selecting appends a copy and deselecting the
+// first promotes the next one.
+func toggleDevice(route []string, id string) []string {
+	if i := slices.Index(route, id); i >= 0 {
+		return slices.Delete(slices.Clone(route), i, i+1)
+	}
+	return append(slices.Clone(route), id)
+}

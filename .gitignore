@@ -35,3 +35,6 @@ go.work.sum
 
 # Output of `make example`
 /.demo/
+
+# Output of `make app`
+/bin/

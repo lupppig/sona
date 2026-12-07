@@ -40,3 +40,26 @@ jobs:
           go-version: stable
           cache: false
       - run: make fmt-check cross
+
+  app:
+    # The desktop app is its own module (cmd/sona) and needs Go 1.24 for its
+    # UI toolkit. Its UI tests use synthetic input and need no window, so
+    # they run on Linux too; the Windows job also builds the executable.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: cmd/sona
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: cmd/sona/go.sum
+      - run: go vet .
+      - run: go test -count=1 .
+      - if: runner.os == 'Windows'
+        run: go build -ldflags=-H=windowsgui -o sona.exe .

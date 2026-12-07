@@ -1,10 +1,10 @@
 GO ?= go
 DEMO_OUT ?= $(CURDIR)/.demo
 
-.PHONY: check fmt-check vet test race bench cross example wintest
+.PHONY: check fmt-check vet test race bench cross example wintest app app-test winapptest
 
 ## check: everything CI should run
-check: fmt-check vet race cross
+check: fmt-check vet race cross app-test
 
 fmt-check:
 	@unformatted=$$(gofmt -l .); \
@@ -38,3 +38,18 @@ example:
 ## wintest: run the Windows hardware tests on the host (from WSL; plays a short tone)
 wintest:
 	scripts/wintest.sh ./platform/wasapi -test.v
+
+# The desktop app is a separate module (cmd/sona) so the engine stays free
+# of UI dependencies; these targets build and test it.
+
+## app: build the Windows desktop app into bin/sona.exe
+app:
+	cd cmd/sona && CGO_ENABLED=0 GOOS=windows $(GO) build -trimpath -ldflags=-H=windowsgui -o ../../bin/sona.exe .
+
+## app-test: vet the app for Windows and run its platform-neutral tests here
+app-test:
+	cd cmd/sona && $(GO) vet . && GOOS=windows $(GO) vet . && $(GO) test -count=1 .
+
+## winapptest: run the app's tests on the Windows host (from WSL)
+winapptest:
+	scripts/wintest.sh ./cmd/sona -test.v
