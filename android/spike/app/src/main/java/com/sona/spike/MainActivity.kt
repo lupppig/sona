@@ -47,7 +47,16 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(root) })
         HelperClient.onChange = { runOnUiThread { note("helper announced itself"); refresh() } }
         note("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            PickerNotification.show(this)
+        } else {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         refresh()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) PickerNotification.show(this)
     }
 
     override fun onDestroy() {

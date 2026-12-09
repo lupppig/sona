@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- To reach the helper on a loopback port. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- For the notification that opens the output picker. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:label="Sona spike"
@@ -20,6 +22,27 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The output picker: a dialog over the app on screen. Its own
+             task, so closing it returns to that app. -->
+        <activity
+            android:name=".PickerActivity"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar"
+            android:taskAffinity="com.sona.spike.picker"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:exported="false" />
+
+        <service
+            android:name=".SonaTileService"
+            android:label="Sona"
+            android:icon="@drawable/ic_sona"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- Receives the helper's port and token. Only senders holding
              INTERACT_ACROSS_USERS_FULL, the shell user and the system, may
