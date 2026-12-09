@@ -35,6 +35,9 @@ private const val APP = "com.sona.spike"
 const val HELPER_STARTED = "$APP.HELPER_STARTED"
 
 object HelperMain {
+    /** The shared-focus policy while it is on; only touched on the main looper. */
+    private var focusPolicy: Any? = null
+
     @JvmStatic
     fun main(args: Array<String>) {
         Looper.prepareMainLooper()
@@ -98,6 +101,13 @@ object HelperMain {
                 log("set uid ${req.getInt("uid")} to ${req.getDouble("volume")} on $n players")
             }
             "reset" -> reply.put("wasRouted", audio.reset(req.getInt("uid")))
+            "share-focus" -> {
+                val on = req.getBoolean("on")
+                if (on && focusPolicy == null) focusPolicy = SharedFocus.register(audio.context, audio.am)
+                if (!on) focusPolicy?.let { SharedFocus.unregister(audio.am, it) }.also { focusPolicy = null }
+                log("shared focus ${if (on) "on" else "off"}")
+            }
+            "status" -> reply.put("sharedFocus", focusPolicy != null)
             else -> error("unknown command $cmd")
         }
         return reply.put("ok", true)
@@ -106,6 +116,7 @@ object HelperMain {
     /**
      * Runs one request from the command line, for debugging over adb:
      *   devices | players | route <uid> <deviceId> [seconds] | volume <uid> <0..1>
+     *   | share-focus [seconds] | bt-active <address>
      * A route lasts as long as the process, so route keeps it for the
      * given seconds (30 by default).
      */
@@ -126,6 +137,15 @@ object HelperMain {
                     for (p in audio.players()) println("uid ${p.uid}\tdevice ${p.deviceId}\tstate ${p.state}")
                 }
                 "volume" -> println("set ${audio.setVolume(args[1].toInt(), args[2].toFloat())} players")
+                "share-focus" -> {
+                    // Focus callbacks arrive on the main looper, so run it
+                    // until the time is up.
+                    val seconds = args.getOrNull(1)?.toLong() ?: 60
+                    SharedFocus.register(audio.context, audio.am)
+                    println("apps share focus for $seconds s")
+                    Handler(Looper.getMainLooper()).postDelayed({ System.exit(0) }, seconds * 1000)
+                    Looper.loop()
+                }
                 "bt-active" -> {
                     // Android deactivates Bluetooth audio when wired
                     // earphones connect; make a connected device active again.

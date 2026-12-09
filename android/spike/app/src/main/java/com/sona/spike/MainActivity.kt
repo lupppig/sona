@@ -64,13 +64,18 @@ class MainActivity : Activity() {
                 runOnUiThread { then(reply) }
             } catch (e: Exception) {
                 Log.e(TAG, "failed $what", e)
-                runOnUiThread { note("FAILED $what: ${e.message}"); if (what == "listing players") showNoHelper() }
+                runOnUiThread { note("FAILED $what: ${e.message}"); if (what == "reading the helper's status") showNoHelper() }
             }
         }
     }
 
+    private var sharedFocus = false
+
     private fun refresh() {
-        request("listing players", JSONObject().put("cmd", "players")) { show(it) }
+        request("reading the helper's status", JSONObject().put("cmd", "status")) { st ->
+            sharedFocus = st.getBoolean("sharedFocus")
+            request("listing players", JSONObject().put("cmd", "players")) { show(it) }
+        }
     }
 
     private fun showNoHelper() {
@@ -85,6 +90,13 @@ class MainActivity : Activity() {
         content.removeAllViews()
         heading("Helper")
         line("Running as the shell user")
+        line("Apps play together: ${if (sharedFocus) "ON" else "off (Android pauses one when another starts)"}")
+        row(listOf((if (sharedFocus) "Turn off" else "Let apps play together") to {
+            request("switching shared focus", JSONObject().put("cmd", "share-focus").put("on", !sharedFocus)) {
+                note("apps play together: ${!sharedFocus}")
+                refresh()
+            }
+        }))
         val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink }
         heading("Outputs")
         for (d in devices) line("${d.id}: ${deviceName(d)}")

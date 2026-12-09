@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "sona-android-spike"
-include(":app")
+include(":app", ":hidden-stubs")

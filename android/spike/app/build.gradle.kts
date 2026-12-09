@@ -21,3 +21,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    // System API classes to compile against; the phone provides them.
+    compileOnly(project(":hidden-stubs"))
+}
