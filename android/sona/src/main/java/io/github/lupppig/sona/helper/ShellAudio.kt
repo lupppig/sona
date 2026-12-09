@@ -8,7 +8,6 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Process
-import io.github.lupppig.sona.Output
 
 /**
  * The audio work, done in the helper process as the shell user, which
@@ -162,20 +161,33 @@ internal class ShellAudio(val context: Context) {
         }
     }
 
-    /** Applies volumes to new players as apps create them. */
-    fun followPlayers(handler: android.os.Handler) {
+    /** Applies volumes to new players as apps create them, then calls changed. */
+    fun followPlayers(handler: android.os.Handler, changed: () -> Unit) {
         am.registerAudioPlaybackCallback(object : AudioManager.AudioPlaybackCallback() {
-            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = applyVolumes()
+            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+                applyVolumes()
+                changed()
+            }
         }, handler)
     }
 
     /** Re-applies saved routes whenever outputs are added or removed. */
-    fun followDevices(handler: android.os.Handler) {
+    fun followDevices(handler: android.os.Handler, changed: () -> Unit) {
         am.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = apply()
-            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = apply()
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+                apply()
+                changed()
+            }
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+                apply()
+                changed()
+            }
         }, handler)
     }
+
+    /** The output devices apps can be routed to, connected now. */
+    fun outputs(): List<AudioDeviceInfo> =
+        am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink && it.type in ROUTABLE }
 
     /** Plays everything from uid on the output device with the given ID. */
     fun route(uid: Int, deviceId: Int) {
@@ -228,6 +240,26 @@ internal class ShellAudio(val context: Context) {
     }
 
     companion object {
+        /** Devices that play an app's media: not call, echo or virtual ones. */
+        private val ROUTABLE = setOf(
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_LINE_ANALOG,
+            AudioDeviceInfo.TYPE_LINE_DIGITAL,
+            AudioDeviceInfo.TYPE_AUX_LINE,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER,
+            AudioDeviceInfo.TYPE_HEARING_AID,
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_ACCESSORY,
+            AudioDeviceInfo.TYPE_HDMI,
+            AudioDeviceInfo.TYPE_DOCK,
+        )
+
         /**
          * A Context for a process started with app_process, which has none:
          * the system context, presented as the shell package, so the audio
@@ -255,4 +287,13 @@ private class ShellContext(base: Context) : ContextWrapper(base) {
     override fun getAttributionSource(): AttributionSource =
         AttributionSource.Builder(Process.myUid()).setPackageName(SHELL_PACKAGE).build()
     override fun getApplicationContext() = this
+}
+
+/** A device's name as people know it: Bluetooth and USB devices by their own. */
+internal fun outputName(d: AudioDeviceInfo): String = when (d.type) {
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
+    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Earphones"
+    AudioDeviceInfo.TYPE_HDMI -> "HDMI"
+    else -> d.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Output ${d.id}"
 }

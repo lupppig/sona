@@ -11,8 +11,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import io.github.lupppig.sona.App
-import io.github.lupppig.sona.SonaRouter
+import io.github.lupppig.sona.mobile.App
+import io.github.lupppig.sona.mobile.Router
 import java.util.concurrent.ExecutorService
 
 /**
@@ -20,9 +20,9 @@ import java.util.concurrent.ExecutorService
  * Windows. Changes are saved and sent to the helper as the fader moves,
  * at most every 80 ms, and the last position is always sent.
  */
-fun volumeRow(activity: Activity, router: SonaRouter, app: App, worker: ExecutorService): View {
-    val pkg = app.packageName
-    val start = app.settings
+fun volumeRow(activity: Activity, router: Router, app: App, worker: ExecutorService): View {
+    val pkg = app.id
+    val start = app
     var muted = start.muted
     val handler = Handler(Looper.getMainLooper())
     var pending: Float? = null
@@ -40,7 +40,7 @@ fun volumeRow(activity: Activity, router: SonaRouter, app: App, worker: Executor
     }
     showMute()
 
-    fun save(change: SonaRouter.() -> Unit) = worker.execute {
+    fun save(change: Router.() -> Unit) = worker.execute {
         try {
             router.change()
         } catch (e: Exception) {

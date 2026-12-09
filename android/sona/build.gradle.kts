@@ -1,6 +1,11 @@
 // Sona for Android: routes other apps to output devices and sets their
 // volume and mute, through a helper built into the host app that runs as
 // the shell user. See docs/adr/0006-android-through-a-shell-user-helper.md.
+//
+// The router is Go (platform/android), built with gomobile from the
+// binding in ../mobile; this library adds the helper, which has to be
+// Kotlin, and the receiver that connects the two. Building it needs Go
+// and the NDK below.
 plugins {
     id("com.android.library")
 }
@@ -8,6 +13,7 @@ plugins {
 android {
     namespace = "io.github.lupppig.sona"
     compileSdk = 37
+    ndkVersion = "28.2.13676358"
     defaultConfig {
         // MODIFY_AUDIO_ROUTING is the shell user's from Android 13.
         minSdk = 33
@@ -19,7 +25,76 @@ android {
     }
 }
 
+val repo = rootDir.parentFile
+val sdk = androidComponents.sdkComponents
+val goModule = rootDir.resolve("mobile")
+val gomobile = layout.buildDirectory.dir("gomobile")
+
+// gomobile and gobind are built from the versions ../mobile/go.mod pins.
+val bindGo by tasks.registering(Exec::class) {
+    description = "Builds the Go router for Android with gomobile"
+    inputs.files(
+        fileTree(repo) {
+            include("go.mod", "*.go", "internal/**/*.go", "platform/android/**/*.go")
+            exclude("**/*_test.go")
+        },
+        fileTree(goModule) { include("go.mod", "go.sum", "*.go") },
+    )
+    inputs.property("ndk", android.ndkVersion)
+    val aar = gomobile.map { it.file("sona-go.aar") }
+    outputs.file(aar)
+    workingDir(goModule)
+    doFirst {
+        val bin = gomobile.get().dir("bin").asFile
+        val javaBin = File(System.getProperty("java.home"), "bin")
+        environment("ANDROID_HOME", sdk.sdkDirectory.get().asFile.path)
+        environment("ANDROID_NDK_HOME", sdk.ndkDirectory.get().asFile.path)
+        environment("PATH", listOf(bin.path, javaBin.path, System.getenv("PATH")).joinToString(File.pathSeparator))
+        commandLine(
+            "sh", "-c",
+            "go build -o '${bin.path}/' golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind && " +
+                "gomobile bind -target=android/arm,android/arm64,android/amd64 -androidapi 33 " +
+                "-javapkg io.github.lupppig.sona -ldflags='-s -w' -o '${aar.get().asFile.path}' .",
+        )
+    }
+}
+
+// The binding's classes and native libraries, as this library's own.
+abstract class UnpackGo : DefaultTask() {
+    @get:InputFile abstract val aar: RegularFileProperty
+    @get:OutputFile abstract val jar: RegularFileProperty
+    @get:OutputDirectory abstract val jni: DirectoryProperty
+    @get:Inject abstract val fs: FileSystemOperations
+    @get:Inject abstract val archives: ArchiveOperations
+
+    @TaskAction
+    fun unpack() {
+        val zip = archives.zipTree(aar)
+        fs.sync {
+            from(zip) {
+                include("jni/**")
+                eachFile { path = path.removePrefix("jni/") }
+            }
+            includeEmptyDirs = false
+            into(jni)
+        }
+        fs.copy {
+            from(zip) { include("classes.jar") }
+            into(jar.get().asFile.parentFile)
+        }
+    }
+}
+val unpackGo by tasks.registering(UnpackGo::class) {
+    aar.fileProvider(bindGo.map { it.outputs.files.singleFile })
+    jar.set(gomobile.map { it.file("classes.jar") })
+    jni.set(gomobile.map { it.dir("jni") })
+}
+androidComponents.onVariants { variant ->
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(unpackGo, UnpackGo::jni)
+}
+
 dependencies {
+    api(files(unpackGo.flatMap { it.jar }))
     // System API classes to compile against; the phone provides them.
     compileOnly(project(":hidden-stubs"))
     testImplementation("junit:junit:4.13.2")

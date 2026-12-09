@@ -10,3 +10,7 @@
 # System API classes that exist on phones but not in the SDK's android.jar.
 -dontwarn android.media.audiopolicy.**
 -dontwarn android.media.AudioFocusInfo
+
+# The Go router's binding: Go calls into these classes through JNI.
+-keep class go.** { *; }
+-keep class io.github.lupppig.sona.mobile.** { *; }

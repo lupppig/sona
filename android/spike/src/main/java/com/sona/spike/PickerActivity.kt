@@ -9,8 +9,10 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import io.github.lupppig.sona.HelperNotRunningException
-import io.github.lupppig.sona.SonaRouter
+import io.github.lupppig.sona.Sona
+import io.github.lupppig.sona.mobile.Listener
+import io.github.lupppig.sona.mobile.Router
+import io.github.lupppig.sona.mobile.Subscription
 import java.util.concurrent.Executors
 
 /**
@@ -21,15 +23,15 @@ import java.util.concurrent.Executors
  * it, back to that app; choosing ahead for others keeps it open.
  */
 class PickerActivity : Activity() {
-    private lateinit var router: SonaRouter
+    private lateinit var router: Router
     private lateinit var appList: AppList
     private lateinit var list: LinearLayout
     private val worker = Executors.newSingleThreadExecutor()
-    private val changed = Runnable { if (Faders.held == 0) load() }
+    private var subscription: Subscription? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        router = SonaRouter(this)
+        router = Sona.router(this)
         appList = AppList(this, router, worker) { if (it.playing) finish() else load() }
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -46,30 +48,35 @@ class PickerActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        router.addListener(changed)
+        subscription = router.listen(object : Listener {
+            override fun changed() = runOnUiThread { if (Faders.held == 0) load() }
+        })
         load()
     }
 
     override fun onStop() {
-        router.removeListener(changed)
+        subscription?.stop()
         super.onStop()
     }
 
     override fun onDestroy() {
+        router.close()
         worker.shutdown()
         super.onDestroy()
     }
 
     private fun load(): Unit = worker.execute {
+        if (!router.helperRunning()) {
+            runOnUiThread { message("Sona's helper isn't running. Start it from the PC with make android-spike.") }
+            return@execute
+        }
         try {
-            val apps = router.apps()
-            val outputs = router.outputs()
+            val apps = router.apps().toList()
+            val devices = router.devices().toList()
             runOnUiThread {
                 clear()
-                appList.show(list, apps, outputs)
+                appList.show(list, apps, devices)
             }
-        } catch (e: HelperNotRunningException) {
-            runOnUiThread { message("Sona's helper isn't running. Start it from the PC with make android-spike.") }
         } catch (e: Exception) {
             Log.e("SonaSpike", "the picker couldn't list apps", e)
             runOnUiThread { message("Couldn't list apps: ${e.message}") }

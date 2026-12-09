@@ -25,7 +25,7 @@
 //
 // # Protocol
 //
-// The helper listens on a loopback TCP port. When it starts it gives the
+// The helper listens on a TCP port of 127.0.0.1. When it starts it gives the
 // app the port and a random token with a broadcast that only the shell
 // user and the system may send; the app's receiver passes them to
 // HelperStarted, which saves them in Options.Dir. Each connection sends
