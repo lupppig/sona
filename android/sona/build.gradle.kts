@@ -39,6 +39,7 @@ val bindGo by tasks.registering(Exec::class) {
             exclude("**/*_test.go")
         },
         fileTree(goModule) { include("go.mod", "go.sum", "*.go") },
+        fileTree(rootDir.resolve("wireless")) { include("go.mod", "go.sum", "*.go"); exclude("*_test.go") },
     )
     inputs.property("ndk", android.ndkVersion)
     val aar = gomobile.map { it.file("sona-go.aar") }

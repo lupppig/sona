@@ -1,8 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- The app talks to its helper over a loopback socket. -->
+    <!-- The app talks to its helper over a loopback socket, and to the
+         phone's Wireless debugging to start it. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Starting the helper after a reboot, once on Wi-Fi. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The pairing notification, and pairing in the foreground, where
+         phones don't freeze the app. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Granted by the helper, not the user: lets the app turn Wireless
+         debugging on after a reboot, as Android turns it off. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
-
+    <application>
+        <receiver
+            android:name="io.github.lupppig.sona.PairingReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="io.github.lupppig.sona.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name="io.github.lupppig.sona.SetupService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+        <service
+            android:name="io.github.lupppig.sona.StartJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+    </application>
 </manifest>

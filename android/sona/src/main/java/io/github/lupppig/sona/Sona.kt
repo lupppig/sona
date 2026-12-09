@@ -17,8 +17,9 @@ object Sona {
      * thread.
      */
     @JvmStatic
-    fun router(context: Context): Router =
-        Mobile.newRouter(File(context.filesDir, "sona").path, context.packageName)
+    fun router(context: Context): Router = Mobile.newRouter(dir(context), context.packageName)
+
+    internal fun dir(context: Context): String = File(context.filesDir, "sona").path
 
     /** The adb shell command that starts this app's helper; needed after each reboot. */
     @JvmStatic

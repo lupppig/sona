@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.lupppig.sona.Sona
+import io.github.lupppig.sona.SonaWireless
 import io.github.lupppig.sona.mobile.Listener
 import io.github.lupppig.sona.mobile.Router
 import io.github.lupppig.sona.mobile.Subscription
@@ -95,8 +96,22 @@ class MainActivity : Activity() {
                     isAllCaps = false
                     setOnClickListener { worker.execute { router.setPlayTogether(!together); runOnUiThread { refresh() } } }
                 })
+            } else if (SonaWireless.isPaired(this)) {
+                line("Not running.")
+                line(status)
+                button("Start") { start() }
+                button("Open Developer options") { SonaWireless.openDeveloperOptions(this) }
             } else {
-                line("Not running. Start it from the PC with make android-spike, or run this in adb shell:")
+                line("Not running. Set it up on this phone, once:")
+                line("1. Turn on Developer options: in Settings, About phone, tap Build number seven times.")
+                line("2. Connect to Wi-Fi. In Developer options, turn on Wireless debugging, then tap Pair device with pairing code.")
+                line("3. Type the code into Sona's notification.")
+                line(status)
+                button("Open Developer options and show the notification") {
+                    SonaWireless.askForPairingCode(this)
+                    SonaWireless.openDeveloperOptions(this)
+                }
+                line("Or from a computer, in adb shell:")
                 line(Sona.helperCommand(this), mono = true)
             }
             heading("Outputs")
@@ -105,6 +120,29 @@ class MainActivity : Activity() {
             if (running) list.show(content, apps, devices)
         }
     }
+
+    private var status = ""
+
+    private fun start() {
+        status = "Starting…"
+        refresh()
+        worker.execute {
+            status = try {
+                SonaWireless.startHelper(this)
+                ""
+            } catch (e: Exception) {
+                Log.w(TAG, "starting the helper failed", e)
+                "Couldn't start: ${e.message?.substringAfter(": ")}"
+            }
+            refresh()
+        }
+    }
+
+    private fun button(text: String, onClick: () -> Unit) = content.addView(Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        setOnClickListener { onClick() }
+    })
 
     private fun heading(text: String) = content.addView(TextView(this).apply {
         this.text = "\n$text"
