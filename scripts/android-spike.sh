@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Builds the Android spike, installs it on the phone connected to the
+# Windows host and starts it, then shows its log. From WSL; run through
+# `make android-spike`.
+#
+# Needs a JDK 17 (JAVA_HOME, or one in ~/.local/jdk), the Android SDK
+# (ANDROID_HOME, or ~/Android/Sdk), and Windows platform-tools in
+# %LOCALAPPDATA%\sona-dev\android-sdk, where adb.exe can reach USB.
+set -euo pipefail
+
+export JAVA_HOME=${JAVA_HOME:-$(ls -d ~/.local/jdk/* 2>/dev/null | head -1)}
+sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
+appdata=$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')
+adb="$(wslpath "$appdata")/sona-dev/android-sdk/platform-tools/adb.exe"
+[[ -x $adb ]] || { echo "No $adb; see android/spike/README.md." >&2; exit 1; }
+
+cd android/spike
+[[ -f local.properties ]] || echo "sdk.dir=$sdk" > local.properties
+./gradlew -q assembleDebug
+
+if ! "$adb" devices | tr -d '\r' | grep -q $'\tdevice$'; then
+	echo "No phone connected: plug it in by USB with USB debugging on, and allow this computer." >&2
+	exit 1
+fi
+# adb.exe needs a Windows path.
+"$adb" install -r "$(wslpath -w app/build/outputs/apk/debug/app-debug.apk)" | tr -d '\r'
+"$adb" logcat -c
+"$adb" shell am start -n com.sona.spike/.MainActivity | tr -d '\r'
+echo "Showing the spike's log; Ctrl+C to stop."
+exec "$adb" logcat -s SonaSpike:V AndroidRuntime:E
