@@ -5,7 +5,9 @@ The app that answered the first question of
 can an app move another app to an output device and set its volume? It
 can; [ADR 0006](../../docs/adr/0006-android-through-a-shell-user-helper.md)
 records what was found. The spike is now the first app built on the Sona
-library, [`../sona`](../sona), and the place to try it on a phone.
+library, [`../sona`](../sona), and the place to try it on a phone. The
+router it uses is Sona's Go router, `platform/android`, through its
+gomobile binding ([ADR 0007](../../docs/adr/0007-one-go-api-for-routing-apps.md)).
 
 It shows the helper's state, the outputs and the apps, each with buttons
 for its output, a mute key and a volume fader. A Quick Settings tile and
@@ -34,11 +36,14 @@ make android-spike
 It builds the APK, installs it with the Windows `adb.exe` (in
 `%LOCALAPPDATA%\sona-dev\android-sdk`, so it can reach USB), starts the
 app and the helper, and shows the logs (`SonaSpike`, `Sona`,
-`SonaHelper`). It needs a JDK 17 and the Android SDK (platform 37, build
-tools 37). The library's unit tests run without a phone:
+`SonaHelper`). It needs a JDK 17, Go, and the Android SDK (platform 37,
+build tools 37, NDK 28.2, which Gradle installs if missing). Gradle
+builds gomobile itself, at the version `../mobile/go.mod` pins. The
+tests run without a phone:
 
 ```sh
-cd android && ./gradlew :sona:testDebugUnitTest
+go test ./platform/android                    # the Go router, against a fake helper
+cd android && ./gradlew :sona:testDebugUnitTest  # the helper's side
 ```
 
 ## What to try

@@ -5,10 +5,12 @@ Statuses: **Supported** (implemented and tested on real hardware),
 tests exist, but the behaviour has not been exercised on real hardware),
 **Unsupported** (the platform does not allow it), **Not yet implemented**.
 
-Last updated after the Android spike. The Android column describes the
-Kotlin library `android/sona`, which runs a helper as the shell user
-([ADR 0006](adr/0006-android-through-a-shell-user-helper.md)), as used
-by the spike app `android/spike`.
+Last updated after the Android spike. The Android column describes
+`platform/android`, Sona's Go router, which works through a helper
+running as the shell user
+([ADR 0006](adr/0006-android-through-a-shell-user-helper.md),
+[ADR 0007](adr/0007-one-go-api-for-routing-apps.md)), as packaged in
+`android/sona` and used by the spike app `android/spike`.
 
 Last Windows update during Stage 5. The Windows backend (`platform/wasapi`) plays
 to output devices, follows device changes, lists application audio

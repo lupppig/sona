@@ -195,8 +195,9 @@ if err != nil {
 }
 defer router.Close()
 
-for _, app := range router.Apps() {
-	fmt.Println(app.Name, app.Executable, app.Playing, app.Route, app.Err)
+apps, _ := router.Apps() // it doesn't fail on Windows
+for _, app := range apps {
+	fmt.Println(app.Name, app.ID, app.Playing, app.Route, app.Err) // ID: the executable's path
 }
 err = router.SetRoute(`C:\Program Files\Spotify\Spotify.exe`, headphonesID, speakersID)
 saved = router.Routes() // persist these yourself
@@ -205,12 +206,90 @@ saved = router.Routes() // persist these yourself
 `SetRoute` with no devices sends the application back to the Windows
 default. `Close` ends the copies but leaves moves in place.
 
+## Routing other applications on any platform
+
+`wasapi.Router` and `android.Router` both implement `sona.AppRouter`, so
+a program can route other applications the same way on Windows and
+Android:
+
+```go
+func show(router sona.AppRouter) error {
+	devices, err := router.Devices()
+	if err != nil {
+		return err
+	}
+	apps, err := router.Apps()
+	if err != nil {
+		return err
+	}
+	for _, a := range apps {
+		fmt.Println(a.ID, a.Name, a.Playing, a.PlayingOn, a.Route, a.Volume, a.Muted)
+	}
+	return router.SetRoute(apps[0].ID, devices[0].ID)
+}
+```
+
+An app's `ID` is its executable's path on Windows and its package name
+on Android. `Volume` is what a volume slider shows, in [0, 1]. What a
+platform can't do returns an error wrapping `errors.ErrUnsupported`.
+Android can't play an app on two devices at once, for example.
+
 ## Android: other apps' output and volume
 
-On Android, Sona is a Kotlin library, `android/sona`, not the Go engine:
-Android's audio service does the mixing, so there is no audio for the
-engine to process. It needs Android 13 or later. Add it to your Gradle
-build as a module for now; it isn't published to a repository yet:
+`platform/android` routes Android apps (Android 13 or later). Android
+lets only system apps do this, so Sona works through a helper that is
+built into your APK and runs as Android's shell user, which holds the
+permissions it needs. The helper is started over `adb`, again after
+every reboot. `HelperCommand` returns the command to run in `adb shell`.
+
+The router is plain Go: it talks to the helper over a loopback socket.
+It keeps its settings in a directory you give it, the app's files
+directory on a phone:
+
+```go
+router, err := android.NewRouter(android.Options{Dir: filesDir, Package: "com.example.app"})
+if err != nil {
+	return err
+}
+defer router.Close()
+
+if !router.HelperRunning() {
+	fmt.Println("Run in adb shell:", android.HelperCommand("com.example.app"))
+}
+hecate := android.DeviceID(8, "92:76:4E:52:FF:C7") // TYPE_BLUETOOTH_A2DP and its address
+err = router.SetRoute("com.spotify.music", hecate)
+err = router.SetVolume("com.spotify.music", 0.5) // about -12 dB
+err = router.SetMuted("com.google.android.youtube", true)
+err = router.SetPlayTogether(true)
+```
+
+- **Apps** lists the apps playing now, then those likely to play: media
+  players, music, video and game apps, and apps seen playing before. You
+  can set them up before they play.
+- **Settings are saved** by package, and devices by type and address,
+  which stay the same when a Bluetooth device reconnects. They are sent
+  to the helper whenever they change and whenever it starts, so you
+  don't save them yourself. The helper applies them to every player an
+  app creates, including new ones for the next track or an ad.
+- **If an output disconnects,** the app plays where Android sends it until
+  the output comes back. Android turns Bluetooth audio off when wired
+  earphones connect; the helper turns it back on when a route needs it.
+- **Apps play together:** Android pauses an app when another starts. With
+  `SetPlayTogether(true)`, media apps keep playing, and calls, alarms and
+  the assistant still interrupt them.
+- `Subscribe` returns a channel that receives a value when outputs or
+  playback change, or the helper starts or stops.
+
+Without the helper, `Apps` and `Devices` return `ErrHelperNotRunning`.
+Settings changed then are saved, and applied when it starts. Methods
+that talk to the helper block for up to a few seconds.
+
+### In a Kotlin or Java app
+
+The `android/sona` library packages the same Go router through gomobile,
+together with the helper and the receiver that tells the router when the
+helper starts. Add it to your Gradle build as modules for now; it isn't
+published to a repository yet. Building it needs Go and the Android NDK:
 
 ```kotlin
 // settings.gradle.kts
@@ -222,62 +301,31 @@ project(":hidden-stubs").projectDir = file("path/to/sona/android/hidden-stubs")
 dependencies { implementation(project(":sona")) }
 ```
 
-Android lets only system apps route other apps. Sona does it through a
-helper that is built into your APK and runs as Android's shell user,
-which holds the permissions it needs. The helper is started over `adb`,
-and has to be started again after every reboot. `helperCommand` is the
-command to run in `adb shell`:
-
 ```kotlin
-val router = SonaRouter(context)
-if (!router.isHelperRunning()) {
-    show("Run in adb shell: ${router.helperCommand}")
-}
+val router = Sona.router(context)   // io.github.lupppig.sona.mobile.Router
+if (!router.helperRunning()) show("Run in adb shell: ${Sona.helperCommand(context)}")
+val apps = router.apps()            // apps.len(), apps.get(i)
+router.setRoute("com.spotify.music", "8:92:76:4E:52:FF:C7")
+router.setVolume("com.spotify.music", 0.5f)
+val subscription = router.listen(object : Listener {
+    override fun changed() = runOnUiThread { refresh() }
+})
 ```
 
-`SonaRouter` works per app, like `wasapi.Router`. `apps()` lists the apps
-playing now, then those likely to play (media players, music, video and
-game apps, and apps seen playing before), so you can set them up before
-they play:
-
-```kotlin
-for (app in router.apps()) {
-    println("${app.label} playing=${app.playing} ${app.settings}")
-}
-val bluetooth = router.outputs().first { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
-router.setOutput("com.spotify.music", bluetooth)
-router.setVolume("com.spotify.music", 0.5f)  // a slider position: about -12 dB
-router.setMuted("com.google.android.youtube", true)
-router.appsPlayTogether = true
-router.reset("com.spotify.music")            // back to Android's choice
-```
-
-- **Settings are saved** by package, and outputs by type and address,
-  which stay the same when a Bluetooth device reconnects. They are sent
-  to the helper whenever they change and whenever it starts, so you don't
-  save them yourself.
-- **They apply to every player** an app creates, including new ones for
-  the next track or an ad.
-- **If an output disconnects,** the app plays where Android sends it until
-  the output comes back. Android turns Bluetooth audio off when wired
-  earphones connect; the helper turns it back on when a route needs it.
-- **Apps play together:** Android pauses an app when another starts. With
-  `appsPlayTogether` on, media apps keep playing, and calls, alarms and
-  the assistant still interrupt them.
-
-`apps()`, `isHelperRunning()` and the setters block for up to a few
-seconds: call them off the main thread. Without the helper, `apps()`
-throws `HelperNotRunningException`. Settings changed then are still
-saved, and applied when it starts. `addListener` calls you on the main
-thread when outputs or playback change, or the helper starts.
+Call the router off the main thread. gomobile binds only simple types,
+so lists come wrapped (`len`, `get`) and a route is one device ID, `""`
+for Android's choice.
 
 The library adds the `INTERNET` permission (the helper listens on a
 loopback port), package visibility for launchable apps and media
 players, and a receiver for the helper's start. Its R8 rules keep the
-helper when your release build is shrunk. `android/spike` is a complete
+helper and the Go binding when your release build is shrunk. It carries
+the Go runtime, about 3 MB per ABI. `android/spike` is a complete
 example app, with a Quick Settings tile. See
 [ADR 0006](adr/0006-android-through-a-shell-user-helper.md) for how the
-helper works and its limits.
+helper works and its limits, and
+[ADR 0007](adr/0007-one-go-api-for-routing-apps.md) for why the router is
+Go.
 
 ## Events and diagnostics
 
@@ -332,10 +380,11 @@ Errors wrap sentinel values. Test them with `errors.Is`:
 
 ## Using Sona from other languages
 
-Not available yet, except the Android library above, which is Kotlin
-and doesn't use the engine. A C ABI (`go build -buildmode=c-shared`) is
-planned, which Swift, Kotlin/JNI, C++ and others can call. The pull-based `Render`
-model is designed to map directly onto a C callback signature.
+Kotlin and Java apps on Android can use the app router through the
+gomobile binding above. Otherwise not available yet: a C ABI
+(`go build -buildmode=c-shared`) is planned, which Swift, Kotlin/JNI,
+C++ and others can call. The pull-based `Render` model is designed to
+map directly onto a C callback signature.
 
 ## API stability
 

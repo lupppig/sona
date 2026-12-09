@@ -14,6 +14,17 @@ the public API may change between minor versions.
   platform that allows it, with the shared `sona.App` and
   `sona.OutputDevice` types.
 
+### Android
+
+- `platform/android`: routes Android apps to outputs and sets their
+  volume and mute, through a helper running as Android's shell user
+  (Android 13+). Settings are saved, can be set before an app plays, and
+  apply to every player it creates; apps can play together instead of
+  pausing each other.
+- `android/sona`: the same router for Kotlin and Java apps, through
+  gomobile, with the helper built in. `android/spike` is a test app
+  with a Quick Settings tile. Verified on one phone so far.
+
 ### Changed
 
 - `wasapi.Router` implements `sona.AppRouter`. `Apps` returns

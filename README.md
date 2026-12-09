@@ -8,12 +8,16 @@ play on its own set of output devices with independent volume and mute. One
 example: Spotify on Bluetooth headphones while the browser plays on the
 laptop speakers.
 
-The project has two parts:
+The project has three parts:
 
-- **Sona Engine**: an embeddable Go library (this module) for routing,
-  mixing and controlling audio streams.
-- **Sona Application**: a desktop app built on the engine (`cmd/sona`,
+- **Sona SDK**: an embeddable Go library (this module). Its engine
+  routes, mixes and controls audio streams, and `sona.AppRouter` routes
+  other applications, with the same API on Windows (`platform/wasapi`)
+  and Android (`platform/android`).
+- **Sona Application**: a desktop app built on the SDK (`cmd/sona`,
   Windows). Early, but usable.
+- **Sona for Android**: the SDK packaged for Android apps
+  (`android/sona`), with a test app (`android/spike`). Early.
 
 ## Status
 
@@ -45,11 +49,20 @@ Early development (Stage 5 of 5: hardening). What works today:
   and Edge (`browser/chromium`). Browsers play all tabs as one app, so the
   extension separates them; the app shows and controls routed tabs.
   Verified in Brave.
+- On Android 13 and later: moving an app to another output (speaker,
+  earpiece, wired, Bluetooth), setting its volume and mute, setting apps
+  up before they play, and letting apps play at once instead of pausing
+  each other. Android allows this only to system apps, so Sona's helper
+  runs as Android's shell user, started over `adb` from a computer after
+  each reboot. Verified on one phone (Android 14); per-app volume hasn't
+  been confirmed by ear yet.
 
-What does not exist yet: other operating systems, a system tray icon,
-and screen-reader support in the app. Moving applications relies on an
-undocumented Windows interface. See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) for
-the exact matrix. Windows is the first platform target.
+What does not exist yet: macOS and iOS, copying an Android app to
+several devices, starting the Android helper without a computer, a
+system tray icon, and screen-reader support in the app. Moving
+applications relies on an undocumented Windows interface and on hidden
+Android APIs. See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md)
+for the exact matrix.
 
 ## Quick look
 
@@ -68,6 +81,20 @@ _ = music.Write(pcm)   // producer side
 speakers.Render(out)   // inside your audio device callback
 ```
 
+Routing other applications looks the same on every platform:
+
+```go
+var router sona.AppRouter
+router, _ = wasapi.NewRouter(engine, wasapi.RouterOptions{}) // Windows
+router, _ = android.NewRouter(android.Options{Dir: filesDir}) // Android
+
+apps, _ := router.Apps()
+devices, _ := router.Devices()
+_ = router.SetRoute(apps[0].ID, devices[0].ID)
+_ = router.SetVolume(apps[0].ID, 0.5)
+```
+
+Kotlin apps on Android use the same router through `Sona.router(context)`.
 See [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) for full integration details.
 
 To hear the routing model without any hardware integration, run:
@@ -86,6 +113,8 @@ make example   # writes .demo/speakers.wav and .demo/headphones.wav
 - [Architecture decision records](docs/adr/)
 - [Per-tab browser routing](docs/BROWSER_TAB_ROUTING.md) and the
   [browser extension](browser/chromium/README.md)
+- [Android](docs/adr/0007-one-go-api-for-routing-apps.md) and its
+  [test app](android/spike/README.md)
 
 ## License
 
