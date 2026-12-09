@@ -10,13 +10,25 @@ design. A go/no-go decision is recorded as an ADR after the spike.
 Android does not let a normal app do what Sona does on Windows. A Play
 Store app **cannot choose the output device of another app**, and cannot
 change another app's volume. Both need permissions only system apps get.
+System calls don't get around this: apps reach the audio hardware only
+through `audioserver`, over Binder, and SELinux keeps them away from
+`/dev/snd`.
 
-What a normal app *can* do is **capture** another app's audio, with the
-user's consent each session, and play that capture on devices it chooses.
-The original keeps playing where Android sends it, so this is Sona's
-*copy* feature, not its *move* feature. The proposed product is built
-around that: play an app on extra devices, for example music on the phone
-speaker and a Bluetooth speaker at once.
+There is a way in without root, though. Since **Android 13**, the
+**shell user** (what `adb shell` runs as) holds `MODIFY_AUDIO_ROUTING`,
+`MEDIA_CONTENT_CONTROL` and `CAPTURE_AUDIO_OUTPUT`, and
+[Shizuku](https://shizuku.rikka.app/) lets an app call system services
+as the shell user. The user starts Shizuku once per boot, with Wireless
+debugging, on the phone itself. Through it, Sona could **move an app to a
+device** and **set an app's volume** (*unconfirmed: the spike tests
+both*), close to what it does on Windows.
+
+Without Shizuku, a normal app can still **capture** another app's audio,
+with the user's consent each session, and play that capture on devices it
+chooses. The original keeps playing where Android sends it, so this is
+Sona's *copy* feature, not its *move* feature. That is the fallback: play
+an app on extra devices, for example music on the phone speaker and a
+Bluetooth speaker at once.
 
 ## What Android allows
 
@@ -29,7 +41,41 @@ speaker and a Bluetooth speaker at once.
 | List what is playing, by app | Only apps with a media session, through a notification listener the user enables | Full list needs `MODIFY_AUDIO_ROUTING`; to other apps it is anonymised |
 | Play one stream on two devices | Several AAudio streams, each with a device ID; works only where the phone's audio policy allows it (*unconfirmed per device*) | — |
 
-### Capture limits
+### Through Shizuku (Android 13+)
+
+The shell user's permissions, from `packages/Shell/AndroidManifest.xml`
+in each release branch of AOSP:
+
+| Android | Audio permissions of the shell user |
+| ------- | ----------------------------------- |
+| 10 | `MANAGE_AUDIO_POLICY` |
+| 11 | + `CAPTURE_AUDIO_OUTPUT` |
+| 12 | + `MEDIA_CONTENT_CONTROL` |
+| 13, 14, 15 | + `MODIFY_AUDIO_ROUTING` |
+
+With `MODIFY_AUDIO_ROUTING`, an app calling as the shell user can:
+
+- **Move an app**: register an audio policy (`AudioPolicy`) with a mix
+  that matches the app's UID and renders to a chosen device
+  (`ROUTE_FLAG_RENDER`, `AudioMix.Builder.setDevice`). This is the
+  dynamic policy mechanism Android Automotive and TV use.
+- **List what is playing, by app**: `getActivePlaybackConfigurations`
+  returns full configurations, with each player's UID, instead of the
+  anonymised copies other apps get.
+- **Set an app's volume**: a full configuration carries the player's
+  `PlayerProxy`, whose `setVolume` scales that player.
+- **Copy without a prompt**: a loopback mix with `CAPTURE_AUDIO_OUTPUT`
+  needs no `MediaProjection` consent (*unconfirmed*: the recording
+  itself is opened by Sona's own process).
+
+Limits: Shizuku stops when the phone restarts and the user starts it
+again; Wireless debugging needs Wi-Fi to start it. These are hidden
+system APIs, reached by reflection, so a release can change them, and
+phone makers (Samsung especially) change the audio policy. An audio
+policy lives as long as the process that registered it, so Sona's
+service must keep running for a move to stay.
+
+### Capture limits (without Shizuku)
 
 - The user approves a screen-capture prompt (`MediaProjection`) **each
   session** for apps targeting Android 14. The session ends when the
@@ -90,6 +136,12 @@ Kotlin shell (Gradle)                     Go (gogio -buildmode archive, .aar)
 
 ## Risks the spike must answer
 
+0. **The Shizuku route** (Android 13+): through Shizuku, does an audio
+   policy move one app (for example Spotify) to Bluetooth while others
+   stay on the speaker, and does `PlayerProxy.setVolume` change one app's
+   volume? On a Pixel and on a Samsung. If yes, Android Sona offers
+   moving and per-app volume, and capture becomes the fallback.
+
 1. **Two outputs at once**: do phone speaker + Bluetooth, and Bluetooth +
    USB, play simultaneously from one app on typical phones (Pixel,
    Samsung)? If not, the product reduces to one extra device.
@@ -109,9 +161,11 @@ Risk 4 is the likeliest to stop the project. Checking it first is cheap.
 
 ## Phases
 
-0. **Spike** (about 3 days, needs an Android 12+ phone). A minimal Kotlin
-   app that captures one app and plays it on two devices. Answers risks
-   1–4 and ends with an ADR deciding go or no-go.
+0. **Spike** (about 3 days, needs an Android 13+ phone). A minimal Kotlin
+   app (`android/spike`) that, through Shizuku, lists players by app,
+   moves one app to a device and sets its volume; then, without Shizuku,
+   captures one app and plays it on two devices. Answers risks 0–4 and
+   ends with an ADR deciding go or no-go.
 1. **AAudio backend** (about 1 week). `platform/aaudio` with device
    listing, hot-plug and the engine's integration tests on a device.
 2. **App** (about 2 weeks). The Gio UI in its shell, session list,
@@ -135,8 +189,11 @@ emulator does not model Bluetooth or multiple outputs.
   [Manifest.permission](https://developer.android.com/reference/android/Manifest.permission),
   [AAudio](https://developer.android.com/ndk/guides/audio/aaudio/aaudio),
   [Combined audio device routing](https://source.android.com/docs/core/audio/combined-audio-routing).
-- AOSP: `frameworks/base` `core/res/AndroidManifest.xml` (permission
-  levels), `AudioService.java` (`isPolicyRegisterAllowed`,
+- Shizuku: [documentation](https://shizuku.rikka.app/guide/setup/),
+  [API](https://github.com/RikkaApps/Shizuku-API).
+- AOSP: `frameworks/base` `packages/Shell/AndroidManifest.xml` (the
+  shell user's permissions, per release branch),
+  `core/res/AndroidManifest.xml` (permission levels), `AudioService.java` (`isPolicyRegisterAllowed`,
   `getActivePlaybackConfigurations`), `AudioPlaybackConfiguration.java`
   (`anonymizedCopy`), `AudioPlaybackCaptureConfiguration.java`,
   `AudioMix.java`.
