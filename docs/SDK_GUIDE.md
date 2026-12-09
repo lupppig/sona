@@ -243,6 +243,13 @@ permissions it needs. The helper is started over `adb`, again after
 every reboot. `HelperCommand` returns the command to run in `adb shell`.
 
 The router is plain Go: it talks to the helper over a loopback socket.
+It still needs an app around it: the helper runs from your APK and the
+router learns where it listens from a receiver in your app, both
+provided by the `android/sona` library below. So use it from an app
+built with Gradle that includes that library. Apps built with Go alone
+(Gio's `gogio`) and programs driving a phone from a computer are not
+supported yet.
+
 It keeps its settings in a directory you give it, the app's files
 directory on a phone:
 
