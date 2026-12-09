@@ -91,3 +91,22 @@ jobs:
           name: sona-msi
           path: dist/*.msi
           retention-days: 7
+
+  android:
+    # The Android library's unit tests, which need no phone, and release
+    # builds of the library and of the spike app. The spike's is shrunk
+    # with R8, which checks the library's rules keep its helper.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      # The runner's Android SDK is used; Gradle installs a missing
+      # platform or build tools itself.
+      - run: ./gradlew --no-daemon :sona:testDebugUnitTest :sona:assembleRelease :spike:assembleRelease

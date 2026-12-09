@@ -28,3 +28,13 @@ updates:
     groups:
       go:
         patterns: ["*"]
+
+  # The Android library and spike: the Android Gradle plugin and the
+  # library's test dependencies. The Gradle wrapper is updated by hand.
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    groups:
+      android:
+        patterns: ["*"]
