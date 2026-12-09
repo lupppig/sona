@@ -5,7 +5,12 @@ Statuses: **Supported** (implemented and tested on real hardware),
 tests exist, but the behaviour has not been exercised on real hardware),
 **Unsupported** (the platform does not allow it), **Not yet implemented**.
 
-Last updated during Stage 5. The Windows backend (`platform/wasapi`) plays
+Last updated after the Android spike. The Android column describes
+`android/spike`, which runs a helper as the shell user
+([ADR 0006](adr/0006-android-through-a-shell-user-helper.md)); there is
+no Android library yet.
+
+Last Windows update during Stage 5. The Windows backend (`platform/wasapi`) plays
 to output devices, follows device changes, lists application audio
 sessions, sets their volume and mute, moves applications to other devices
 and captures individual applications. Its `Router` combines moving and
@@ -37,17 +42,17 @@ any operating-system audio integration exists.
 
 | Capability                          | Windows                         | macOS                                  | Android                                          | iOS                                   |
 | ----------------------------------- | ------------------------------- | -------------------------------------- | ------------------------------------------------ | ------------------------------------- |
-| Output device enumeration           | Supported¹                      | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
+| Output device enumeration           | Supported¹                      | Not yet implemented                    | Supported⁹                                       | Not yet implemented                   |
 | Playback through a device           | Supported¹                      | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
-| Device connect/disconnect events    | Implemented, not verified²      | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
-| List apps playing audio             | Supported¹                      | Not yet implemented                    | Not yet implemented                              | Unsupported                           |
+| Device connect/disconnect events    | Implemented, not verified²      | Not yet implemented                    | Supported⁹                                       | Not yet implemented                   |
+| List apps playing audio             | Supported¹                      | Not yet implemented                    | Supported⁹ (shell-user helper)                   | Unsupported                           |
 | Capture another app's audio         | Supported¹ ³ (WASAPI process loopback) | Not yet implemented (Core Audio process taps, 14.2+, user permission) | Not yet implemented (AudioPlaybackCapture; needs MediaProjection consent, and apps can opt out) | Unsupported                           |
-| Move another app's output to a different device | Supported¹ ⁴ (undocumented interface) | Not yet implemented | Unsupported                                      | Unsupported                           |
-| Another app's volume and mute       | Supported¹ ⁵ (amd64 only for volume) | Not yet implemented              | Unsupported                                      | Unsupported                           |
+| Move another app's output to a different device | Supported¹ ⁴ (undocumented interface) | Not yet implemented | Supported⁹ (shell-user helper)                   | Unsupported                           |
+| Another app's volume and mute       | Supported¹ ⁵ (amd64 only for volume) | Not yet implemented              | Implemented, not verified⁹                       | Unsupported                           |
 | Peak levels of devices and apps     | Supported¹ (`Meters`)           | Not yet implemented                    | Not yet implemented                              | Unsupported                           |
-| Route an app to several devices, following restarts | Supported¹ ⁶ (`Router`) | Not yet implemented                  | Not yet implemented                              | Unsupported                           |
+| Route an app to several devices, following restarts | Supported¹ ⁶ (`Router`) | Not yet implemented                  | Partially supported⁹ (one device; follows restarts)| Unsupported                           |
 | Route individual browser tabs       | Implemented, not verified⁸ (Chromium extension) | Not yet implemented | Unsupported                               | Unsupported                           |
-| Desktop app                         | Partially supported⁷            | Not yet implemented                    | Not yet implemented                              | Not yet implemented                   |
+| Desktop app                         | Partially supported⁷            | Not yet implemented                    | Not yet implemented (spike app only)             | Not yet implemented                   |
 | SDK streams from apps embedding Sona | Supported (engine level)       | Supported (engine level)               | Not yet implemented (needs bindings)             | Not yet implemented (needs bindings)  |
 
 The platform notes in parentheses describe what the OS offers according to
@@ -154,3 +159,29 @@ the connection and the real `sona.exe` acting as the native messaging
 host are tested. The extension itself has not yet been run in a browser.
 See [BROWSER_TAB_ROUTING.md](BROWSER_TAB_ROUTING.md) for its open
 questions.
+
+⁹ Android 13 or later, through Sona's helper running as the shell user,
+which today has to be started from a computer with `adb` after each
+reboot. Verified on one phone, an Infinix X6532C (Android 14 Go, API 34):
+- **Outputs:** earpiece, speaker, wired headset and a Bluetooth A2DP
+  speaker are listed, and the list updates as they connect and
+  disconnect. Android turns Bluetooth audio off when wired earphones
+  connect; the helper turns it back on when a route needs it, and both
+  are then usable.
+- **Apps:** every player is listed with its app and state. Apps that are
+  likely to play (media players and apps in the audio, video and game
+  categories) are listed before they play, so routes can be set ahead.
+- **Moving:** Spotify was moved between the wired headset and the
+  speaker, and YouTube to the earpiece, while other apps stayed where
+  they were. Routes are kept by device type and address and re-applied
+  when the device reconnects.
+- **Playing together:** with Sona's focus policy on, apps on different
+  devices play at once instead of pausing each other.
+- **Volume and mute:** setting them succeeds on every player of the app,
+  including players it creates later. Nobody has yet confirmed by ear that
+  the level changes.
+
+Not tested: Pixel and Samsung phones, Android 13 and 15 or later, phones
+that are not low-RAM ("Go") builds, USB audio devices, and calls while
+apps are routed. Copying an app to several devices (capture) is not
+implemented on Android.

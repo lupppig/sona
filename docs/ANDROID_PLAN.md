@@ -1,9 +1,16 @@
 # Android: plan
 
-Status: **proposal**. Nothing is built. The findings below come from
-Android's documentation and AOSP source (listed at the end); the ones
-marked *unconfirmed* need checking on hardware before we commit to a
-design. A go/no-go decision is recorded as an ADR after the spike.
+Status: **superseded by the spike.** The spike moved apps and set their
+volume on a phone, with a helper built into Sona instead of Shizuku. The
+decision and what was verified are in
+[ADR 0006](adr/0006-android-through-a-shell-user-helper.md), and the
+Android column of [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md) is current.
+This document is kept for the research behind it: the permissions by
+Android version, the capture limits and the sources.
+
+The rest of this page is the original proposal, unchanged. Where it says
+*unconfirmed* or proposes capture as the product, the ADR takes
+precedence.
 
 ## Summary
 
