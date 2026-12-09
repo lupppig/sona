@@ -131,5 +131,5 @@ dependencies {
     compileOnly(project(":hidden-stubs"))
     testImplementation("junit:junit:4.13.2")
     // A real org.json for unit tests: android.jar's is a stub.
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20260814")
 }
