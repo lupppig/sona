@@ -22,8 +22,10 @@ if ! "$adb" devices | tr -d '\r' | grep -q $'\tdevice$'; then
 	echo "No phone connected: plug it in by USB with USB debugging on, and allow this computer." >&2
 	exit 1
 fi
-# adb.exe needs a Windows path.
-"$adb" install -r "$(wslpath -w app/build/outputs/apk/debug/app-debug.apk)" | tr -d '\r'
+# adb.exe fails to stream an APK from a WSL path (\\wsl.localhost\...),
+# so install a copy in a Windows folder.
+cp app/build/outputs/apk/debug/app-debug.apk "$(wslpath "$appdata")/sona-dev/sona-spike.apk"
+"$adb" install -r "$appdata\\sona-dev\\sona-spike.apk" | tr -d '\r'
 "$adb" logcat -c
 "$adb" shell am start -n com.sona.spike/.MainActivity | tr -d '\r'
 echo "Showing the spike's log; Ctrl+C to stop."
