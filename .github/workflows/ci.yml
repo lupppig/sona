@@ -108,7 +108,9 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: stable
-          cache-dependency-path: android/mobile/go.sum
+          cache-dependency-path: |
+            android/mobile/go.sum
+            android/wireless/go.sum
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -116,6 +118,10 @@ jobs:
           cache: gradle
       - run: go vet ./...
         working-directory: android/mobile
+      # The Wireless debugging client: pairing and the adb protocol,
+      # against fakes of the phone's side.
+      - run: go vet ./... && go test -race ./...
+        working-directory: android/wireless
       # The runner's Android SDK is used; Gradle installs the NDK and any
       # missing platform itself.
       - run: ./gradlew --no-daemon :sona:testDebugUnitTest :sona:assembleRelease :spike:assembleRelease

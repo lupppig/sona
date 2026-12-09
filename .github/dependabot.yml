@@ -50,3 +50,7 @@ updates:
     groups:
       mobile:
         patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /android/wireless
+    schedule:
+      interval: weekly

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -263,5 +264,28 @@ func TestShell(t *testing.T) {
 	stranger, _ := NewKey("stranger")
 	if _, err := Dial(ctx, addr, stranger); !errors.Is(err, ErrNotPaired) {
 		t.Errorf("an unpaired key: %v, want ErrNotPaired", err)
+	}
+}
+
+func TestLocalAddr(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	// Another phone's address isn't used, even if it advertises first.
+	got, err := localAddr(ConnectService, []string{"192.0.2.7:1", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))})
+	if err != nil || got != ln.Addr().String() {
+		t.Errorf("got %q, %v", got, err)
+	}
+	if isLocal("192.0.2.7") {
+		t.Error("a documentation address counts as local")
+	}
+	if !isLocal("127.0.0.1") {
+		t.Error("loopback isn't local")
+	}
+	if _, err := localAddr(PairingService, nil); !errors.Is(err, ErrNoPairingDialog) {
+		t.Errorf("nothing advertised: %v", err)
 	}
 }
