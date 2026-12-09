@@ -81,7 +81,7 @@ class PickerActivity : Activity() {
             .filter { it.getInt("state") == STATE_STARTED && it.getInt("uid") != applicationInfo.uid }
             .groupBy { it.getInt("uid") }
         val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in pickable }
-        val saved = RouteStore.all(this)
+        val saved = AppStore.all(this).mapValues { it.value.output }
 
         // Apps playing now, by package, and the device each plays on.
         val playingOn = linkedMapOf<String, Int>()
@@ -110,7 +110,7 @@ class PickerActivity : Activity() {
      * One app and its outputs. The marked output is its saved route, or,
      * without one, where it plays now.
      */
-    private fun appRow(pkg: String, outputs: List<AudioDeviceInfo>, saved: RouteStore.Output?, playingOn: Int?) {
+    private fun appRow(pkg: String, outputs: List<AudioDeviceInfo>, saved: AppStore.Output?, playingOn: Int?) {
         list.addView(TextView(this).apply {
             text = appName(pkg) + if (saved == null) "  ·  default" else ""
             textSize = 16f
@@ -124,6 +124,7 @@ class PickerActivity : Activity() {
         }
         if (saved != null) row.addView(choice("Default", current = false) { save(pkg, null, close = playingOn != null) })
         list.addView(HorizontalScrollView(this).apply { addView(row) })
+        list.addView(volumeRow(this, pkg, worker))
     }
 
     private fun choice(label: String, current: Boolean, action: () -> Unit) = Button(this).apply {
@@ -139,7 +140,7 @@ class PickerActivity : Activity() {
      */
     private fun save(pkg: String, device: AudioDeviceInfo?, close: Boolean) = worker.execute {
         try {
-            RouteStore.choose(applicationContext, pkg, device)
+            AppStore.route(applicationContext, pkg, device)
             runOnUiThread { if (close) finish() else load() }
         } catch (e: Exception) {
             runOnUiThread { message("Couldn't change it: ${e.message}") }

@@ -29,7 +29,7 @@ object AudioApps {
             ) found += a.packageName
         }
         found += seen(context)
-        found += RouteStore.all(context).keys
+        found += AppStore.all(context).keys
         val apps = found.filter { it != context.packageName && pm.getLaunchIntentForPackage(it) != null }
         Log.i("SonaSpike", "apps with sound: ${apps.size} of ${found.size} candidates: $apps")
         return apps
@@ -47,52 +47,87 @@ object AudioApps {
 }
 
 /**
- * Saved routes: app package to output, by the output's type and address,
- * which stay the same when a Bluetooth device reconnects. Sent to the
- * helper whenever they change and whenever it starts.
+ * Each app's settings, as in Sona on Windows: where it plays, its volume
+ * and whether it is muted. Saved by package, set ahead for apps that
+ * aren't playing, and sent to the helper whenever they change and
+ * whenever it starts; the helper applies them to every player the app
+ * creates.
  */
-object RouteStore {
+object AppStore {
+    /** An output, by type and address, which stay the same when a Bluetooth device reconnects. */
     data class Output(val type: Int, val address: String) {
         fun matches(d: AudioDeviceInfo) = d.type == type && d.address == address
     }
 
-    fun all(context: Context): Map<String, Output> {
-        val json = JSONObject(prefs(context).getString("routes", "{}")!!)
+    /**
+     * volume is the fader's position in [0, 1]; what the player gets is
+     * [gain] of it, so the fader feels even, as volume knobs do.
+     */
+    data class Settings(val output: Output? = null, val volume: Float = 1f, val muted: Boolean = false) {
+        val isDefault get() = output == null && volume == 1f && !muted
+    }
+
+    /** The player gain for a fader position: a square law, about -12 dB at half way. */
+    fun gain(position: Float): Float = position * position
+
+    fun all(context: Context): Map<String, Settings> {
+        val json = JSONObject(prefs(context).getString("apps", "{}")!!)
         return json.keys().asSequence().associateWith {
             val o = json.getJSONObject(it)
-            Output(o.getInt("type"), o.getString("address"))
+            Settings(
+                output = o.optJSONObject("output")?.let { out -> Output(out.getInt("type"), out.getString("address")) },
+                volume = o.optDouble("volume", 1.0).toFloat(),
+                muted = o.optBoolean("muted"),
+            )
         }
     }
 
+    fun get(context: Context, pkg: String) = all(context)[pkg] ?: Settings()
+
     /**
-     * Saves pkg's route to device, or removes it when device is null, and
-     * sends the routes to the helper. Blocks: call off the main thread.
+     * Changes pkg's settings, saves them and sends all apps' settings to
+     * the helper. Blocks: call off the main thread.
      */
-    fun choose(context: Context, pkg: String, device: AudioDeviceInfo?) {
-        val json = JSONObject(prefs(context).getString("routes", "{}")!!)
-        if (device == null) {
+    @Synchronized
+    fun update(context: Context, pkg: String, change: (Settings) -> Settings) {
+        val json = JSONObject(prefs(context).getString("apps", "{}")!!)
+        val s = change(get(context, pkg))
+        if (s.isDefault) {
             json.remove(pkg)
         } else {
-            json.put(pkg, JSONObject().put("type", device.type).put("address", device.address))
+            json.put(pkg, JSONObject().apply {
+                s.output?.let { put("output", JSONObject().put("type", it.type).put("address", it.address)) }
+                put("volume", s.volume.toDouble())
+                put("muted", s.muted)
+            })
         }
-        prefs(context).edit().putString("routes", json.toString()).apply()
+        prefs(context).edit().putString("apps", json.toString()).commit()
         push(context)
     }
 
-    /** Sends the saved routes to the helper, by UID. */
+    /** Saves pkg's output, or none for Android's choice. */
+    fun route(context: Context, pkg: String, device: AudioDeviceInfo?) =
+        update(context, pkg) { it.copy(output = device?.let { d -> Output(d.type, d.address) }) }
+
+    /** Sends every app's settings to the helper, by UID. */
     fun push(context: Context) {
-        val routes = JSONArray()
-        for ((pkg, out) in all(context)) {
+        val apps = JSONArray()
+        for ((pkg, s) in all(context)) {
             val uid = try {
                 context.packageManager.getApplicationInfo(pkg, 0).uid
             } catch (_: Exception) {
                 continue // uninstalled
             }
-            routes.put(JSONObject().put("uid", uid).put("type", out.type).put("address", out.address))
+            apps.put(JSONObject().apply {
+                put("uid", uid)
+                s.output?.let { put("output", JSONObject().put("type", it.type).put("address", it.address)) }
+                put("volume", gain(s.volume).toDouble())
+                put("muted", s.muted)
+            })
         }
-        HelperClient.call(context, JSONObject().put("cmd", "set-routes").put("routes", routes))
-        Log.i("SonaSpike", "sent ${routes.length()} saved routes to the helper")
+        HelperClient.call(context, JSONObject().put("cmd", "set-apps").put("apps", apps))
+        Log.i("SonaSpike", "sent ${apps.length()} apps' settings to the helper")
     }
 
-    private fun prefs(context: Context) = context.getSharedPreferences("routes", Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.getSharedPreferences("apps-settings", Context.MODE_PRIVATE)
 }

@@ -145,15 +145,8 @@ class MainActivity : Activity() {
                     }
                 }
             })
-            row(
-                listOf(
-                    "Vol 20%" to { volume(uid, name, 0.2) },
-                    "Vol 100%" to { volume(uid, name, 1.0) },
-                    "Reset route" to {
-                        saveRoute("resetting $name", uid, null) { note("reset $name") }
-                    },
-                ),
-            )
+            row(listOf("Reset route" to { saveRoute("resetting $name", uid, null) { note("reset $name") } }))
+            packageManager.getPackagesForUid(uid)?.firstOrNull()?.let { content.addView(volumeRow(this, it, worker)) }
         }
 
         // Apps that aren't playing, so their output can be chosen ahead.
@@ -167,9 +160,9 @@ class MainActivity : Activity() {
     private fun showOthers(apps: List<String>, devices: List<AudioDeviceInfo>) {
         if (apps.isEmpty()) return
         heading("Other apps with sound")
-        val saved = RouteStore.all(this)
+        val saved = AppStore.all(this)
         for (pkg in apps.sortedBy { label(it).lowercase() }) {
-            val route = saved[pkg]
+            val route = saved[pkg]?.output
             line("${label(pkg)}  ·  ${devices.firstOrNull { route?.matches(it) == true }?.let(::deviceName) ?: "default"}", bold = true)
             val choices = devices.map { d ->
                 "→ ${typeName(d.type)}" to {
@@ -177,6 +170,7 @@ class MainActivity : Activity() {
                 }
             }
             row(if (route == null) choices else choices + ("Default" to { saveRouteFor("resetting ${label(pkg)}", pkg, null) { note("reset ${label(pkg)}") } }))
+            content.addView(volumeRow(this, pkg, worker))
         }
     }
 
@@ -188,7 +182,7 @@ class MainActivity : Activity() {
 
     private fun saveRouteFor(what: String, pkg: String, d: AudioDeviceInfo?, then: () -> Unit) = worker.execute {
         try {
-            RouteStore.choose(applicationContext, pkg, d)
+            AppStore.route(applicationContext, pkg, d)
             runOnUiThread { then(); refresh() }
         } catch (e: Exception) {
             Log.e(TAG, "failed $what", e)
@@ -201,18 +195,12 @@ class MainActivity : Activity() {
         val pkg = packageManager.getPackagesForUid(uid)?.firstOrNull() ?: return note("FAILED $what: no package for uid $uid")
         worker.execute {
             try {
-                RouteStore.choose(applicationContext, pkg, d)
+                AppStore.route(applicationContext, pkg, d)
                 runOnUiThread { then(); refresh() }
             } catch (e: Exception) {
                 Log.e(TAG, "failed $what", e)
                 runOnUiThread { note("FAILED $what: ${e.message}") }
             }
-        }
-    }
-
-    private fun volume(uid: Int, name: String, v: Double) {
-        request("setting $name's volume", JSONObject().put("cmd", "volume").put("uid", uid).put("volume", v)) {
-            note("set $name to ${(v * 100).toInt()}% on ${it.getInt("players")} players")
         }
     }
 

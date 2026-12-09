@@ -50,6 +50,7 @@ object HelperMain {
         }
         val token = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         audio.followDevices(main)
+        audio.followPlayers(main)
         val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
         log("helper started as uid ${android.os.Process.myUid()} on port ${server.localPort}")
 
@@ -109,13 +110,21 @@ object HelperMain {
                 log("shared focus ${if (on) "on" else "off"}")
             }
             "status" -> reply.put("sharedFocus", focusPolicy != null)
-            "set-routes" -> {
-                val rs = req.getJSONArray("routes")
-                audio.setRoutes((0 until rs.length()).map {
-                    val r = rs.getJSONObject(it)
-                    ShellAudio.Want(r.getInt("uid"), r.getInt("type"), r.getString("address"))
-                })
-                log("${rs.length()} saved routes applied")
+            "set-apps" -> {
+                // Every app's settings: an optional output, and a volume.
+                val apps = req.getJSONArray("apps")
+                val routes = mutableListOf<ShellAudio.Want>()
+                val volumes = mutableMapOf<Int, Float>()
+                for (i in 0 until apps.length()) {
+                    val a = apps.getJSONObject(i)
+                    val uid = a.getInt("uid")
+                    a.optJSONObject("output")?.let { routes += ShellAudio.Want(uid, it.getInt("type"), it.getString("address")) }
+                    val v = if (a.optBoolean("muted")) 0f else a.optDouble("volume", 1.0).toFloat()
+                    if (v != 1f) volumes[uid] = v
+                }
+                audio.setRoutes(routes)
+                audio.setVolumes(volumes)
+                log("applied settings of ${apps.length()} apps: ${routes.size} routes, ${volumes.size} volumes")
             }
             else -> error("unknown command $cmd")
         }
@@ -201,7 +210,7 @@ class HelperReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         thread {
             try {
-                RouteStore.push(app)
+                AppStore.push(app)
             } catch (e: Exception) {
                 Log.e("SonaSpike", "sending saved routes failed", e)
             } finally {

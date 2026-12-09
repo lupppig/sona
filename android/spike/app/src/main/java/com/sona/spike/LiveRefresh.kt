@@ -15,7 +15,10 @@ import android.os.Looper
  */
 class LiveRefresh(private val am: AudioManager, private val refresh: () -> Unit) {
     private val handler = Handler(Looper.getMainLooper())
-    private val run = Runnable { refresh() }
+    private val run: Runnable = Runnable {
+        // Rebuilding the screen would end a fader's drag: wait for it.
+        if (Faders.held > 0) handler.postDelayed(run, 400) else refresh()
+    }
 
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = soon()

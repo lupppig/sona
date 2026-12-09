@@ -31,7 +31,7 @@ class ShellAudio(val context: Context) {
     /** Audio policies by UID, registered by this process; they end with it. */
     private val policies = mutableMapOf<Int, Any>()
 
-    data class Player(val uid: Int, val pid: Int, val usage: Int, val state: Int, val deviceId: Int, val config: AudioPlaybackConfiguration)
+    data class Player(val uid: Int, val pid: Int, val piid: Int, val usage: Int, val state: Int, val deviceId: Int, val config: AudioPlaybackConfiguration)
 
     fun players(): List<Player> {
         val cls = AudioPlaybackConfiguration::class.java
@@ -39,6 +39,7 @@ class ShellAudio(val context: Context) {
             Player(
                 uid = cls.getMethod("getClientUid").invoke(c) as Int,
                 pid = cls.getMethod("getClientPid").invoke(c) as Int,
+                piid = cls.getMethod("getPlayerInterfaceId").invoke(c) as Int,
                 usage = c.audioAttributes.usage,
                 state = cls.getMethod("getPlayerState").invoke(c) as Int,
                 deviceId = c.audioDeviceInfo?.id ?: 0,
@@ -113,6 +114,58 @@ class ShellAudio(val context: Context) {
         android.bluetooth.BluetoothManager::class.java
             .getDeclaredConstructor(Context::class.java)
             .apply { isAccessible = true }.newInstance(context).adapter
+    }
+
+    // --- Per-app volume ----------------------------------------------------
+
+    /** Volumes by UID, linear in [0, 1], already 0 for muted apps. */
+    private val volumes = mutableMapOf<Int, Float>()
+    /** What each player, by its piid, was last set to, so each is set once. */
+    private val applied = mutableMapOf<Int, Float>()
+
+    /**
+     * Replaces the per-app volumes and applies them to the apps' players.
+     * Apps no longer listed get full volume back.
+     */
+    fun setVolumes(vs: Map<Int, Float>) {
+        val dropped = volumes.keys - vs.keys
+        volumes.clear()
+        volumes.putAll(vs)
+        for (p in players()) if (p.uid in dropped) setPlayerVolume(p, 1f)
+        applyVolumes()
+    }
+
+    /**
+     * Sets each player of an app with a volume to that volume, once per
+     * player and value. Apps create players all the time, for a new track
+     * or an ad, so this runs on every playback change.
+     */
+    fun applyVolumes() {
+        val live = mutableSetOf<Int>()
+        for (p in players()) {
+            live += p.piid
+            val v = volumes[p.uid] ?: continue
+            if (applied[p.piid] != v) setPlayerVolume(p, v)
+        }
+        applied.keys.retainAll(live)
+    }
+
+    private fun setPlayerVolume(p: Player, v: Float) {
+        try {
+            val proxy = AudioPlaybackConfiguration::class.java.getMethod("getPlayerProxy").invoke(p.config) ?: return
+            proxy.javaClass.getMethod("setVolume", Float::class.javaPrimitiveType).invoke(proxy, v)
+            applied[p.piid] = v
+        } catch (e: Exception) {
+            // The player may have just been released.
+            android.util.Log.w("SonaHelper", "setting player ${p.piid} of uid ${p.uid} to $v failed", e)
+        }
+    }
+
+    /** Applies volumes to new players as apps create them. */
+    fun followPlayers(handler: android.os.Handler) {
+        am.registerAudioPlaybackCallback(object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = applyVolumes()
+        }, handler)
     }
 
     /** Re-applies saved routes whenever outputs are added or removed. */
