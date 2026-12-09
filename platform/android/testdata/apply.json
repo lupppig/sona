@@ -1,0 +1,9 @@
+{
+	"cmd": "apply",
+	"protocol": 2,
+	"playTogether": true,
+	"apps": [
+		{"uid": 10180, "gain": 0},
+		{"uid": 10220, "gain": 0.25, "output": {"type": 8, "address": "92:76:4E:52:FF:C7"}}
+	]
+}
