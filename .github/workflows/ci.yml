@@ -93,20 +93,29 @@ jobs:
           retention-days: 7
 
   android:
-    # The Android library's unit tests, which need no phone, and release
-    # builds of the library and of the spike app. The spike's is shrunk
-    # with R8, which checks the library's rules keep its helper.
+    # The Android library: the Go router's binding, vetted, and built with
+    # gomobile into the library; the helper's unit tests, which need no
+    # phone; and release builds of the library and of the spike app. The
+    # spike's is shrunk with R8, which checks the library's rules keep its
+    # helper and the binding. The Go router itself is tested by the test
+    # job: it is plain Go.
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: android
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: android/mobile/go.sum
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
           cache: gradle
-      # The runner's Android SDK is used; Gradle installs a missing
-      # platform or build tools itself.
+      - run: go vet ./...
+        working-directory: android/mobile
+      # The runner's Android SDK is used; Gradle installs the NDK and any
+      # missing platform itself.
       - run: ./gradlew --no-daemon :sona:testDebugUnitTest :sona:assembleRelease :spike:assembleRelease

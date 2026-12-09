@@ -38,3 +38,15 @@ updates:
     groups:
       android:
         patterns: ["*"]
+
+  # The Android library's Go binding: golang.org/x/mobile, whose gomobile
+  # and gobind the build runs at these versions.
+  - package-ecosystem: gomod
+    directory: /android/mobile
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: github.com/lupppig/sona
+    groups:
+      mobile:
+        patterns: ["*"]
