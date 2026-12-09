@@ -122,8 +122,13 @@ jobs:
       # against fakes of the phone's side.
       - run: go vet ./... && go test -race ./...
         working-directory: android/wireless
-      # The runner's Android SDK is used; Gradle installs the NDK and any
-      # missing platform itself.
+      # The runner's Android SDK is used, and Gradle installs any missing
+      # platform. It doesn't install the NDK, which gomobile needs but no
+      # Gradle native build asks for: the version is the one
+      # sona/build.gradle.kts names.
+      - run: |
+          ndk=$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' sona/build.gradle.kts)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" >/dev/null
       - run: ./gradlew --no-daemon :sona:testDebugUnitTest :sona:assembleRelease :spike:assembleRelease
       # platform/android carries the helper as a jar for Go apps built
       # with gogio; it must match the helper's source.
