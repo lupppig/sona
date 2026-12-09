@@ -124,9 +124,8 @@ class MainActivity : Activity() {
             }
             row(devices.map { d ->
                 "→ ${typeName(d.type)}" to {
-                    request("moving $name", JSONObject().put("cmd", "route").put("uid", uid).put("deviceId", d.id)) {
+                    saveRoute("moving $name", uid, d) {
                         note("moved $name to ${deviceName(d)}: listen, then Refresh to see where its players are")
-                        refresh()
                     }
                 }
             })
@@ -135,13 +134,24 @@ class MainActivity : Activity() {
                     "Vol 20%" to { volume(uid, name, 0.2) },
                     "Vol 100%" to { volume(uid, name, 1.0) },
                     "Reset route" to {
-                        request("resetting $name", JSONObject().put("cmd", "reset").put("uid", uid)) {
-                            note(if (it.getBoolean("wasRouted")) "reset $name" else "$name wasn't routed")
-                            refresh()
-                        }
+                        saveRoute("resetting $name", uid, null) { note("reset $name") }
                     },
                 ),
             )
+        }
+    }
+
+    /** Saves uid's app's route (null for none) and sends it to the helper. */
+    private fun saveRoute(what: String, uid: Int, d: AudioDeviceInfo?, then: () -> Unit) {
+        val pkg = packageManager.getPackagesForUid(uid)?.firstOrNull() ?: return note("FAILED $what: no package for uid $uid")
+        worker.execute {
+            try {
+                RouteStore.choose(applicationContext, pkg, d)
+                runOnUiThread { then(); refresh() }
+            } catch (e: Exception) {
+                Log.e(TAG, "failed $what", e)
+                runOnUiThread { note("FAILED $what: ${e.message}") }
+            }
         }
     }
 

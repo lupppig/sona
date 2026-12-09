@@ -42,7 +42,7 @@ class PickerActivity : Activity() {
             setTypeface(null, Typeface.BOLD)
         })
         list.addView(TextView(this).apply { text = "Loading…" })
-        setContentView(list, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        setContentView(android.widget.ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         load()
     }
 
@@ -54,41 +54,64 @@ class PickerActivity : Activity() {
     private fun load() = worker.execute {
         try {
             val reply = HelperClient.call(applicationContext, JSONObject().put("cmd", "players"))
-            runOnUiThread { show(reply) }
+            val apps = AudioApps.find(applicationContext)
+            runOnUiThread { show(reply, apps) }
         } catch (e: Exception) {
             Log.e("SonaSpike", "picker couldn't reach the helper", e)
             runOnUiThread { message("Sona's helper isn't running. Start it from the PC with make android-spike.") }
         }
     }
 
-    private fun show(reply: JSONObject) {
+    private fun show(reply: JSONObject, apps: List<String>) {
         list.removeViews(1, list.childCount - 1)
         val all = reply.getJSONArray("players")
         val playing = (0 until all.length()).map { all.getJSONObject(it) }
             .filter { it.getInt("state") == STATE_STARTED && it.getInt("uid") != applicationInfo.uid }
             .groupBy { it.getInt("uid") }
-        if (playing.isEmpty()) return message("Nothing is playing.")
         val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type in pickable }
+        val saved = RouteStore.all(this)
+
+        // Apps playing now, by package, and the device each plays on.
+        val playingOn = linkedMapOf<String, Int>()
         for ((uid, players) in playing) {
-            val on = players.first().getInt("deviceId")
-            val routed = players.any { it.getBoolean("routed") }
-            list.addView(TextView(this).apply {
-                text = appName(uid)
-                textSize = 16f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(0, 24, 0, 4)
-            })
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (d in outputs) {
-                row.addView(choice(outputName(d), current = d.id == on) {
-                    send(JSONObject().put("cmd", "route").put("uid", uid).put("deviceId", d.id))
-                })
-            }
-            if (routed) row.addView(choice("Default", current = false) {
-                send(JSONObject().put("cmd", "reset").put("uid", uid))
-            })
-            list.addView(HorizontalScrollView(this).apply { addView(row) })
+            val pkg = packageManager.getPackagesForUid(uid)?.firstOrNull() ?: continue
+            playingOn[pkg] = players.first().getInt("deviceId")
+            AudioApps.sawPlaying(this, pkg)
         }
+        val others = apps.filter { it !in playingOn }
+            .sortedBy { appName(it).lowercase() }
+
+        if (playingOn.isNotEmpty()) section("Playing now")
+        for ((pkg, on) in playingOn) appRow(pkg, outputs, saved[pkg], playingOn = on)
+        if (others.isNotEmpty()) section("Other apps with sound")
+        for (pkg in others) appRow(pkg, outputs, saved[pkg], playingOn = null)
+    }
+
+    private fun section(title: String) = list.addView(TextView(this).apply {
+        text = title.uppercase()
+        textSize = 12f
+        setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+        setPadding(0, 28, 0, 0)
+    })
+
+    /**
+     * One app and its outputs. The marked output is its saved route, or,
+     * without one, where it plays now.
+     */
+    private fun appRow(pkg: String, outputs: List<AudioDeviceInfo>, saved: RouteStore.Output?, playingOn: Int?) {
+        list.addView(TextView(this).apply {
+            text = appName(pkg) + if (saved == null) "  ·  default" else ""
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 16, 0, 0)
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (d in outputs) {
+            val current = saved?.matches(d) ?: (d.id == playingOn)
+            row.addView(choice(outputName(d), current) { save(pkg, d, close = playingOn != null) })
+        }
+        if (saved != null) row.addView(choice("Default", current = false) { save(pkg, null, close = playingOn != null) })
+        list.addView(HorizontalScrollView(this).apply { addView(row) })
     }
 
     private fun choice(label: String, current: Boolean, action: () -> Unit) = Button(this).apply {
@@ -97,10 +120,15 @@ class PickerActivity : Activity() {
         setOnClickListener { action() }
     }
 
-    private fun send(req: JSONObject) = worker.execute {
+    /**
+     * Saves pkg's route and sends it to the helper. Choosing for an app
+     * that is playing closes the picker, back to that app; choosing ahead
+     * for others keeps it open.
+     */
+    private fun save(pkg: String, device: AudioDeviceInfo?, close: Boolean) = worker.execute {
         try {
-            HelperClient.call(applicationContext, req)
-            runOnUiThread { finish() }
+            RouteStore.choose(applicationContext, pkg, device)
+            runOnUiThread { if (close) finish() else load() }
         } catch (e: Exception) {
             runOnUiThread { message("Couldn't change it: ${e.message}") }
         }
@@ -111,8 +139,7 @@ class PickerActivity : Activity() {
         list.addView(TextView(this).apply { this.text = text; gravity = Gravity.START })
     }
 
-    private fun appName(uid: Int): String {
-        val pkg = packageManager.getPackagesForUid(uid)?.firstOrNull() ?: return "App $uid"
+    private fun appName(pkg: String): String {
         return try {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
         } catch (_: PackageManager.NameNotFoundException) {

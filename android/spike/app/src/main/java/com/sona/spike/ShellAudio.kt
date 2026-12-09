@@ -49,6 +49,49 @@ class ShellAudio(val context: Context) {
 
     fun routed(uid: Int) = policies.containsKey(uid)
 
+    /**
+     * A saved route: an app, by UID, and an output by type and address,
+     * which stay the same across reconnects where device IDs don't.
+     */
+    data class Want(val uid: Int, val type: Int, val address: String)
+
+    private val wanted = mutableMapOf<Int, Want>()
+    private val routedTo = mutableMapOf<Int, Int>() // UID to device ID
+
+    /** Replaces the saved routes and applies them. */
+    fun setRoutes(routes: List<Want>) {
+        wanted.clear()
+        for (w in routes) wanted[w.uid] = w
+        apply()
+    }
+
+    /**
+     * Makes the registered policies match the saved routes on the outputs
+     * connected now. Called when routes change and when outputs come and
+     * go: an app whose output is gone plays where Android chooses until it
+     * returns.
+     */
+    fun apply() {
+        val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        for (uid in policies.keys.toList()) if (uid !in wanted) reset(uid)
+        for (w in wanted.values) {
+            val d = devices.firstOrNull { it.type == w.type && it.address == w.address }
+            if (d == null) {
+                reset(w.uid)
+            } else if (routedTo[w.uid] != d.id) {
+                route(w.uid, d.id)
+            }
+        }
+    }
+
+    /** Re-applies saved routes whenever outputs are added or removed. */
+    fun followDevices(handler: android.os.Handler) {
+        am.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = apply()
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = apply()
+        }, handler)
+    }
+
     /** Sets the volume of every player of uid, as the app itself would. */
     fun setVolume(uid: Int, volume: Float): Int {
         var n = 0
@@ -100,9 +143,11 @@ class ShellAudio(val context: Context) {
         // AudioManager.SUCCESS, a hidden constant.
         check(result == 0) { "registerAudioPolicy returned $result" }
         policies[uid] = policy
+        routedTo[uid] = deviceId
     }
 
     fun reset(uid: Int): Boolean {
+        routedTo.remove(uid)
         val policy = policies.remove(uid) ?: return false
         val policyClass = Class.forName("android.media.audiopolicy.AudioPolicy")
         AudioManager::class.java.getMethod("unregisterAudioPolicy", policyClass).invoke(am, policy)

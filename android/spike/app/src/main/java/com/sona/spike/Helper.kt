@@ -49,6 +49,7 @@ object HelperMain {
             System.exit(0)
         }
         val token = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        audio.followDevices(main)
         val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
         log("helper started as uid ${android.os.Process.myUid()} on port ${server.localPort}")
 
@@ -108,6 +109,14 @@ object HelperMain {
                 log("shared focus ${if (on) "on" else "off"}")
             }
             "status" -> reply.put("sharedFocus", focusPolicy != null)
+            "set-routes" -> {
+                val rs = req.getJSONArray("routes")
+                audio.setRoutes((0 until rs.length()).map {
+                    val r = rs.getJSONObject(it)
+                    ShellAudio.Want(r.getInt("uid"), r.getInt("type"), r.getString("address"))
+                })
+                log("${rs.length()} saved routes applied")
+            }
             else -> error("unknown command $cmd")
         }
         return reply.put("ok", true)
@@ -199,6 +208,18 @@ class HelperReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != HELPER_STARTED) return
         HelperClient.save(context, intent.getIntExtra("port", 0), intent.getStringExtra("token") ?: return)
+        // A new helper knows no routes: send the saved ones.
+        val pending = goAsync()
+        val app = context.applicationContext
+        thread {
+            try {
+                RouteStore.push(app)
+            } catch (e: Exception) {
+                Log.e("SonaSpike", "sending saved routes failed", e)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 
