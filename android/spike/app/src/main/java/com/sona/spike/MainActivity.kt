@@ -77,6 +77,8 @@ class MainActivity : Activity() {
         content.removeAllViews()
         heading("Helper")
         line("Not running. Start it from the PC with: make android-spike")
+        heading("Outputs")
+        for (d in am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink }) line("${d.id}: ${deviceName(d)}")
     }
 
     private fun show(reply: JSONObject) {
