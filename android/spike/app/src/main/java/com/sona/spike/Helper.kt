@@ -156,19 +156,7 @@ object HelperMain {
                     Looper.loop()
                 }
                 "bt-active" -> {
-                    // Android deactivates Bluetooth audio when wired
-                    // earphones connect; make a connected device active again.
-                    // No default adapter in an app_process: build the manager
-                    // with the shell identity.
-                    val manager = android.bluetooth.BluetoothManager::class.java
-                        .getDeclaredConstructor(android.content.Context::class.java)
-                        .apply { isAccessible = true }.newInstance(audio.context)
-                    val adapter = manager.adapter
-                    val device = adapter.bondedDevices.firstOrNull { it.address.equals(args[1], ignoreCase = true) }
-                        ?: error("no bonded device ${args[1]}")
-                    val ok = adapter.javaClass.getMethod("setActiveDevice", android.bluetooth.BluetoothDevice::class.java, Int::class.javaPrimitiveType)
-                        .invoke(adapter, device, 0) // ACTIVE_DEVICE_AUDIO
-                    println("setActiveDevice(${device.name}) = $ok")
+                    println("activated: ${audio.activateBluetooth(args[1])}")
                     Thread.sleep(2000)
                     for (d in audio.am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
                         println("${d.id}\ttype ${d.type}\t${d.productName}")

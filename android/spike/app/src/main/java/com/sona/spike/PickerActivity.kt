@@ -28,6 +28,7 @@ class PickerActivity : Activity() {
     private lateinit var am: AudioManager
     private lateinit var list: LinearLayout
     private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var live: LiveRefresh
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,6 +45,17 @@ class PickerActivity : Activity() {
         list.addView(TextView(this).apply { text = "Loading…" })
         setContentView(android.widget.ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         load()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        live = LiveRefresh(am) { load() }
+        live.start()
+    }
+
+    override fun onStop() {
+        live.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {

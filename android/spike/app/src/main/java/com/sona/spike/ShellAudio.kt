@@ -76,12 +76,43 @@ class ShellAudio(val context: Context) {
         for (uid in policies.keys.toList()) if (uid !in wanted) reset(uid)
         for (w in wanted.values) {
             val d = devices.firstOrNull { it.type == w.type && it.address == w.address }
+            if (d == null && w.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && activateBluetooth(w.address)) {
+                // The output comes back as a new device; its callback
+                // applies the route.
+                continue
+            }
             if (d == null) {
                 reset(w.uid)
             } else if (routedTo[w.uid] != d.id) {
                 route(w.uid, d.id)
             }
         }
+    }
+
+    /**
+     * Makes the connected Bluetooth device with the given address the
+     * active audio device again. Android deactivates Bluetooth audio when
+     * wired earphones connect, so a route to it would otherwise stop.
+     * Needs BLUETOOTH_PRIVILEGED, the shell user's. Returns whether the
+     * device was connected and made active.
+     */
+    fun activateBluetooth(address: String): Boolean {
+        val adapter = bluetooth ?: return false
+        val device = adapter.bondedDevices.firstOrNull { it.address.equals(address, ignoreCase = true) } ?: return false
+        val connected = device.javaClass.getMethod("isConnected").invoke(device) as Boolean
+        if (!connected) return false
+        val ok = adapter.javaClass.getMethod("setActiveDevice", android.bluetooth.BluetoothDevice::class.java, Int::class.javaPrimitiveType)
+            .invoke(adapter, device, 0) as Boolean // ACTIVE_DEVICE_AUDIO
+        android.util.Log.i("SonaHelper", "made ${device.address} the active audio device again: $ok")
+        return ok
+    }
+
+    // No default adapter in an app_process: build the manager with this
+    // context's shell identity.
+    private val bluetooth: android.bluetooth.BluetoothAdapter? by lazy {
+        android.bluetooth.BluetoothManager::class.java
+            .getDeclaredConstructor(Context::class.java)
+            .apply { isAccessible = true }.newInstance(context).adapter
     }
 
     /** Re-applies saved routes whenever outputs are added or removed. */

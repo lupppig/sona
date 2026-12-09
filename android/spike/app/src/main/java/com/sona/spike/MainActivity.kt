@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var log: TextView
     private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var live: LiveRefresh
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,6 +58,17 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) PickerNotification.show(this)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        live = LiveRefresh(am) { refresh() }
+        live.start()
+    }
+
+    override fun onStop() {
+        live.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {
