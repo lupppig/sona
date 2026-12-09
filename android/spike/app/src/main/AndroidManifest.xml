@@ -4,6 +4,8 @@
     <!-- To name the apps that are playing, from their UIDs. The real app
          would justify or avoid this for the Play Store. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- To reach the helper on a loopback port. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:label="Sona spike"
@@ -19,13 +21,16 @@
             </intent-filter>
         </activity>
 
-        <!-- Shizuku hands this app its binder through this provider. -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="true"
+        <!-- Receives the helper's port and token. Only senders holding
+             INTERACT_ACROSS_USERS_FULL, the shell user and the system, may
+             send to it, so no other app can point Sona at its own helper. -->
+        <receiver
+            android:name=".HelperReceiver"
             android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL">
+            <intent-filter>
+                <action android:name="com.sona.spike.HELPER_STARTED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

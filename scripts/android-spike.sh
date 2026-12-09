@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Android spike, installs it on the phone connected to the
-# Windows host and starts it, then shows its log. From WSL; run through
+# Windows host, starts it and its helper as the shell user, then shows
+# their log. From WSL; run through
 # `make android-spike`.
 #
 # Needs a JDK 17 (JAVA_HOME, or one in ~/.local/jdk), the Android SDK
@@ -28,5 +29,12 @@ cp app/build/outputs/apk/debug/app-debug.apk "$(wslpath "$appdata")/sona-dev/son
 "$adb" install -r "$appdata\\sona-dev\\sona-spike.apk" | tr -d '\r'
 "$adb" logcat -c
 "$adb" shell am start -n com.sona.spike/.MainActivity | tr -d '\r'
-echo "Showing the spike's log; Ctrl+C to stop."
-exec "$adb" logcat -s SonaSpike:V AndroidRuntime:E
+
+# Start the helper as the shell user, from the app's own APK, replacing a
+# running one. setsid and nohup keep it running after adb disconnects;
+# without its own stdin, adb would wait for it.
+"$adb" shell 'pkill -f "[c]om.sona.spike.HelperMain"; apk=$(pm path com.sona.spike | cut -d: -f2);
+	CLASSPATH=$apk setsid nohup app_process /system/bin com.sona.spike.HelperMain </dev/null >/dev/null 2>&1 &' | tr -d '\r'
+
+echo "Showing the spike's and helper's log; Ctrl+C to stop."
+exec "$adb" logcat -s SonaSpike:V SonaHelper:V AndroidRuntime:E

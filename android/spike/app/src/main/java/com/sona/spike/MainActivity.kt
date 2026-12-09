@@ -1,7 +1,6 @@
 package com.sona.spike
 
 import android.app.Activity
-import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -15,38 +14,26 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import rikka.shizuku.Shizuku
+import org.json.JSONObject
+import java.util.concurrent.Executors
 
 private const val TAG = "SonaSpike"
-private const val SHIZUKU_REQUEST = 1
 
 /**
- * One screen: Shizuku's status, the output devices, and each app that is
- * playing, with buttons to move it to a device, set its volume or reset
- * it. Everything it does is logged to logcat under "SonaSpike", for
- * reading with `adb logcat -s SonaSpike`.
+ * One screen: the helper's status, the output devices, and each app that
+ * is playing, with buttons to move it to a device, set its volume or
+ * reset it. Everything is logged under "SonaSpike" (adb logcat -s
+ * SonaSpike SonaHelper).
  */
 class MainActivity : Activity() {
     private lateinit var am: AudioManager
     private lateinit var content: LinearLayout
     private lateinit var log: TextView
-    private var shellIdentity = false
-
-    private val binderReceived = Shizuku.OnBinderReceivedListener { runOnUiThread { refresh() } }
-    private val binderDead = Shizuku.OnBinderDeadListener {
-        shellIdentity = false
-        runOnUiThread { refresh() }
-    }
-    private val permissionResult = Shizuku.OnRequestPermissionResultListener { _, result ->
-        note("Shizuku permission ${if (result == PackageManager.PERMISSION_GRANTED) "granted" else "denied"}")
-        runOnUiThread { refresh() }
-    }
+    private val worker = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         am = getSystemService(AudioManager::class.java)
-        ShellAudio.allowHiddenApis()
-
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         log = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f }
         val root = LinearLayout(this).apply {
@@ -58,116 +45,86 @@ class MainActivity : Activity() {
             addView(log)
         }
         setContentView(ScrollView(this).apply { addView(root) })
-
-        Shizuku.addBinderReceivedListenerSticky(binderReceived)
-        Shizuku.addBinderDeadListener(binderDead)
-        Shizuku.addRequestPermissionResultListener(permissionResult)
+        HelperClient.onChange = { runOnUiThread { note("helper announced itself"); refresh() } }
         note("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
         refresh()
     }
 
     override fun onDestroy() {
-        Shizuku.removeBinderReceivedListener(binderReceived)
-        Shizuku.removeBinderDeadListener(binderDead)
-        Shizuku.removeRequestPermissionResultListener(permissionResult)
+        HelperClient.onChange = null
+        worker.shutdown()
         super.onDestroy()
     }
 
+    /** Runs a helper request off the main thread, then shows the result. */
+    private fun request(what: String, req: JSONObject, then: (JSONObject) -> Unit = { refresh() }) {
+        worker.execute {
+            try {
+                val reply = HelperClient.call(applicationContext, req)
+                runOnUiThread { then(reply) }
+            } catch (e: Exception) {
+                Log.e(TAG, "failed $what", e)
+                runOnUiThread { note("FAILED $what: ${e.message}"); if (what == "listing players") showNoHelper() }
+            }
+        }
+    }
+
     private fun refresh() {
+        request("listing players", JSONObject().put("cmd", "players")) { show(it) }
+    }
+
+    private fun showNoHelper() {
         content.removeAllViews()
-        if (!shizukuReady()) return
+        heading("Helper")
+        line("Not running. Start it from the PC with: make android-spike")
+    }
+
+    private fun show(reply: JSONObject) {
+        content.removeAllViews()
+        heading("Helper")
+        line("Running as the shell user")
         val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink }
         heading("Outputs")
         for (d in devices) line("${d.id}: ${deviceName(d)}")
 
         heading("Playing")
-        val players = try {
-            ShellAudio.players(am)
-        } catch (e: Exception) {
-            fail("listing players", e)
-            return
-        }
+        val all = reply.getJSONArray("players")
+        val players = (0 until all.length()).map { all.getJSONObject(it) }
         if (players.isEmpty()) line("Nothing is playing. Start music in another app, then Refresh.")
-        for ((uid, ps) in players.groupBy { it.uid }) {
+        for ((uid, ps) in players.groupBy { it.getInt("uid") }) {
             val name = packageManager.getPackagesForUid(uid)?.joinToString() ?: "uid $uid"
-            val routed = Routes.policies.containsKey(uid)
+            val routed = ps.any { it.getBoolean("routed") }
             line("$name (uid $uid)${if (routed) " · ROUTED" else ""}", bold = true)
             for (p in ps) {
-                line("  player pid ${p.pid}, usage ${p.usage}, state ${p.state}, on ${p.device?.let(::deviceName) ?: "?"}")
+                val on = devices.firstOrNull { it.id == p.getInt("deviceId") }?.let(::deviceName) ?: "device ${p.getInt("deviceId")}"
+                line("  player pid ${p.getInt("pid")}, usage ${p.getInt("usage")}, state ${p.getInt("state")}, on $on")
             }
-            row(devices.map { d -> "→ ${short(d)}" to { move(uid, name, d) } })
+            row(devices.map { d ->
+                "→ ${typeName(d.type)}" to {
+                    request("moving $name", JSONObject().put("cmd", "route").put("uid", uid).put("deviceId", d.id)) {
+                        note("moved $name to ${deviceName(d)}: listen, then Refresh to see where its players are")
+                        refresh()
+                    }
+                }
+            })
             row(
                 listOf(
-                    "Vol 20%" to { volume(ps, name, 0.2f) },
-                    "Vol 100%" to { volume(ps, name, 1f) },
-                    "Reset route" to { reset(uid, name) },
+                    "Vol 20%" to { volume(uid, name, 0.2) },
+                    "Vol 100%" to { volume(uid, name, 1.0) },
+                    "Reset route" to {
+                        request("resetting $name", JSONObject().put("cmd", "reset").put("uid", uid)) {
+                            note(if (it.getBoolean("wasRouted")) "reset $name" else "$name wasn't routed")
+                            refresh()
+                        }
+                    },
                 ),
             )
         }
     }
 
-    /** Checks Shizuku is running and allowed, and switches to the shell identity. */
-    private fun shizukuReady(): Boolean {
-        heading("Shizuku")
-        if (!Shizuku.pingBinder()) {
-            line("Not running. Start it in the Shizuku app (Wireless debugging), then Refresh.")
-            return false
-        }
-        if (Shizuku.isPreV11()) {
-            line("Shizuku is too old; update it.")
-            return false
-        }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            line("Sona spike isn't allowed to use Shizuku yet.")
-            row(listOf("Allow" to { Shizuku.requestPermission(SHIZUKU_REQUEST) }))
-            return false
-        }
-        val uid = Shizuku.getUid()
-        line("Running as uid $uid (${if (uid == 0) "root" else if (uid == 2000) "shell" else "?"}), Shizuku API ${Shizuku.getVersion()}")
-        if (!shellIdentity) {
-            try {
-                ShellAudio.useShellIdentity(this)
-                am = getSystemService(AudioManager::class.java)
-                shellIdentity = true
-                note("audio service now called through Shizuku")
-            } catch (e: Exception) {
-                fail("switching to the shell identity", e)
-                return false
-            }
-        }
-        return true
-    }
-
-    private fun move(uid: Int, name: String, d: AudioDeviceInfo) {
-        try {
-            Routes.policies.remove(uid)?.let { ShellAudio.unroute(am, it) }
-            Routes.policies[uid] = ShellAudio.route(applicationContext, am, uid, d)
-            note("moved $name to ${deviceName(d)}: listen, then Refresh to see where its players are")
-        } catch (e: Exception) {
-            fail("moving $name", e)
-        }
-        refresh()
-    }
-
-    private fun reset(uid: Int, name: String) {
-        val policy = Routes.policies.remove(uid) ?: return note("$name isn't routed")
-        try {
-            ShellAudio.unroute(am, policy)
-            note("reset $name")
-        } catch (e: Exception) {
-            fail("resetting $name", e)
-        }
-        refresh()
-    }
-
-    private fun volume(ps: List<ShellAudio.Player>, name: String, v: Float) {
-        for (p in ps) {
-            try {
-                ShellAudio.setPlayerVolume(p, v)
-                note("set $name player pid ${p.pid} to ${(v * 100).toInt()}%")
-            } catch (e: Exception) {
-                fail("setting $name's volume", e)
-            }
+    private fun volume(uid: Int, name: String, v: Double) {
+        request("setting $name's volume", JSONObject().put("cmd", "volume").put("uid", uid).put("volume", v)) {
+            note("set $name to ${(v * 100).toInt()}% on ${it.getInt("players")} players")
         }
     }
 
@@ -198,19 +155,11 @@ class MainActivity : Activity() {
 
     private fun note(msg: String) {
         Log.i(TAG, msg)
-        runOnUiThread { log.append("$msg\n") }
+        log.append("$msg\n")
     }
 
-    private fun fail(what: String, e: Throwable) {
-        // Reflection wraps the real error.
-        val cause = generateSequence(e) { it.cause }.last()
-        Log.e(TAG, "failed $what", e)
-        note("FAILED $what: ${cause.javaClass.simpleName}: ${cause.message}")
-    }
-
-    private fun short(d: AudioDeviceInfo) = typeName(d.type)
-
-    private fun deviceName(d: AudioDeviceInfo) = "${typeName(d.type)} \"${d.productName}\"${d.address.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""}"
+    private fun deviceName(d: AudioDeviceInfo) =
+        "${typeName(d.type)} \"${d.productName}\"${d.address.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""}"
 
     private fun typeName(t: Int) = when (t) {
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
@@ -228,9 +177,4 @@ class MainActivity : Activity() {
         AudioDeviceInfo.TYPE_TELEPHONY -> "Telephony"
         else -> "Type $t"
     }
-}
-
-/** Registered audio policies, by UID. They last as long as this process. */
-object Routes {
-    val policies = mutableMapOf<Int, Any>()
 }
