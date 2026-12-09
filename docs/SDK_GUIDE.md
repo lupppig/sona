@@ -205,6 +205,80 @@ saved = router.Routes() // persist these yourself
 `SetRoute` with no devices sends the application back to the Windows
 default. `Close` ends the copies but leaves moves in place.
 
+## Android: other apps' output and volume
+
+On Android, Sona is a Kotlin library, `android/sona`, not the Go engine:
+Android's audio service does the mixing, so there is no audio for the
+engine to process. It needs Android 13 or later. Add it to your Gradle
+build as a module for now; it isn't published to a repository yet:
+
+```kotlin
+// settings.gradle.kts
+include(":sona", ":hidden-stubs")
+project(":sona").projectDir = file("path/to/sona/android/sona")
+project(":hidden-stubs").projectDir = file("path/to/sona/android/hidden-stubs")
+
+// app/build.gradle.kts
+dependencies { implementation(project(":sona")) }
+```
+
+Android lets only system apps route other apps. Sona does it through a
+helper that is built into your APK and runs as Android's shell user,
+which holds the permissions it needs. The helper is started over `adb`,
+and has to be started again after every reboot. `helperCommand` is the
+command to run in `adb shell`:
+
+```kotlin
+val router = SonaRouter(context)
+if (!router.isHelperRunning()) {
+    show("Run in adb shell: ${router.helperCommand}")
+}
+```
+
+`SonaRouter` works per app, like `wasapi.Router`. `apps()` lists the apps
+playing now, then those likely to play (media players, music, video and
+game apps, and apps seen playing before), so you can set them up before
+they play:
+
+```kotlin
+for (app in router.apps()) {
+    println("${app.label} playing=${app.playing} ${app.settings}")
+}
+val bluetooth = router.outputs().first { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+router.setOutput("com.spotify.music", bluetooth)
+router.setVolume("com.spotify.music", 0.5f)  // a slider position: about -12 dB
+router.setMuted("com.google.android.youtube", true)
+router.appsPlayTogether = true
+router.reset("com.spotify.music")            // back to Android's choice
+```
+
+- **Settings are saved** by package, and outputs by type and address,
+  which stay the same when a Bluetooth device reconnects. They are sent
+  to the helper whenever they change and whenever it starts, so you don't
+  save them yourself.
+- **They apply to every player** an app creates, including new ones for
+  the next track or an ad.
+- **If an output disconnects,** the app plays where Android sends it until
+  the output comes back. Android turns Bluetooth audio off when wired
+  earphones connect; the helper turns it back on when a route needs it.
+- **Apps play together:** Android pauses an app when another starts. With
+  `appsPlayTogether` on, media apps keep playing, and calls, alarms and
+  the assistant still interrupt them.
+
+`apps()`, `isHelperRunning()` and the setters block for up to a few
+seconds: call them off the main thread. Without the helper, `apps()`
+throws `HelperNotRunningException`. Settings changed then are still
+saved, and applied when it starts. `addListener` calls you on the main
+thread when outputs or playback change, or the helper starts.
+
+The library adds the `INTERNET` permission (the helper listens on a
+loopback port), package visibility for launchable apps and media
+players, and a receiver for the helper's start. Its R8 rules keep the
+helper when your release build is shrunk. `android/spike` is a complete
+example app, with a Quick Settings tile. See
+[ADR 0006](adr/0006-android-through-a-shell-user-helper.md) for how the
+helper works and its limits.
+
 ## Events and diagnostics
 
 ```go
@@ -258,8 +332,9 @@ Errors wrap sentinel values. Test them with `errors.Is`:
 
 ## Using Sona from other languages
 
-Not available yet. A C ABI (`go build -buildmode=c-shared`) is planned,
-which Swift, Kotlin/JNI, C++ and others can call. The pull-based `Render`
+Not available yet, except the Android library above, which is Kotlin
+and doesn't use the engine. A C ABI (`go build -buildmode=c-shared`) is
+planned, which Swift, Kotlin/JNI, C++ and others can call. The pull-based `Render`
 model is designed to map directly onto a C callback signature.
 
 ## API stability
