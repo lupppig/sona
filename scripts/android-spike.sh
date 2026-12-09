@@ -33,7 +33,10 @@ cp app/build/outputs/apk/debug/app-debug.apk "$(wslpath "$appdata")/sona-dev/son
 # Start the helper as the shell user, from the app's own APK, replacing a
 # running one. setsid and nohup keep it running after adb disconnects;
 # without its own stdin, adb would wait for it.
-"$adb" shell 'pkill -f "[c]om.sona.spike.HelperMain"; apk=$(pm path com.sona.spike | cut -d: -f2);
+# Stopping it is a call of its own: pkill -f would match a shell whose
+# command line also starts the helper, and kill it.
+"$adb" shell 'pkill -f "[c]om.sona.spike.HelperMain"' || true
+"$adb" shell 'apk=$(pm path com.sona.spike | cut -d: -f2);
 	CLASSPATH=$apk setsid nohup app_process /system/bin com.sona.spike.HelperMain </dev/null >/dev/null 2>&1 &' | tr -d '\r'
 
 echo "Showing the spike's and helper's log; Ctrl+C to stop."
