@@ -16,8 +16,9 @@ The project has three parts:
   and Android (`platform/android`).
 - **Sona Application**: a desktop app built on the SDK (`cmd/sona`,
   Windows). Early, but usable.
-- **Sona for Android**: the SDK packaged for Android apps
-  (`android/sona`), with a test app (`android/spike`). Early.
+- **Sona for Android**: the SDK for Android apps, in Go or, packaged as
+  `android/sona`, in Kotlin and Java, with a test app (`android/spike`).
+  Early.
 
 ## Status
 
@@ -94,7 +95,9 @@ _ = router.SetRoute(apps[0].ID, devices[0].ID)
 _ = router.SetVolume(apps[0].ID, 0.5)
 ```
 
-Kotlin apps on Android use the same router through `Sona.router(context)`.
+On Android the same router runs in Go apps built with Gio's `gogio`, in
+Kotlin and Java apps through `Sona.router(context)`, and on a computer
+driving a phone over `adb` (`android.Options{ADB: …}`).
 See [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) for full integration details.
 
 To hear the routing model without any hardware integration, run:
@@ -113,8 +116,9 @@ make example   # writes .demo/speakers.wav and .demo/headphones.wav
 - [Architecture decision records](docs/adr/)
 - [Per-tab browser routing](docs/BROWSER_TAB_ROUTING.md) and the
   [browser extension](browser/chromium/README.md)
-- [Android](docs/adr/0007-one-go-api-for-routing-apps.md) and its
-  [test app](android/spike/README.md)
+- [Android](docs/adr/0007-one-go-api-for-routing-apps.md), how apps and
+  computers [reach its helper](docs/adr/0008-go-apps-and-computers-reach-the-helper.md),
+  and its [test app](android/spike/README.md)
 
 ## License
 

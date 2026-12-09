@@ -242,26 +242,28 @@ built into your APK and runs as Android's shell user, which holds the
 permissions it needs. The helper is started over `adb`, again after
 every reboot. `HelperCommand` returns the command to run in `adb shell`.
 
-The router is plain Go: it talks to the helper over a loopback socket.
-It still needs an app around it: the helper runs from your APK and the
-router learns where it listens from a receiver in your app, both
-provided by the `android/sona` library below. So use it from an app
-built with Gradle that includes that library. Apps built with Go alone
-(Gio's `gogio`) and programs driving a phone from a computer are not
-supported yet.
+The router is plain Go: it finds the helper through a system property
+and talks to it over a loopback socket. It runs in three places:
 
-It keeps its settings in a directory you give it, the app's files
-directory on a phone:
+- **A Go app built with Gio's `gogio`.** Importing `platform/android`
+  puts the helper in your APK: `gogio` packs the jars it finds in
+  imported packages, and the package carries `sona-helper.jar`.
+- **A Kotlin or Java app**, through the `android/sona` library below.
+- **A computer**, driving an app's helper on a phone connected over
+  `adb`, with `Options.ADB`.
+
+In an app, it keeps its settings in a directory you give it, the app's
+files directory (`app.DataDir()` in Gio), and finds its own package:
 
 ```go
-router, err := android.NewRouter(android.Options{Dir: filesDir, Package: "com.example.app"})
+router, err := android.NewRouter(android.Options{Dir: filepath.Join(dataDir, "sona")})
 if err != nil {
 	return err
 }
 defer router.Close()
 
 if !router.HelperRunning() {
-	fmt.Println("Run in adb shell:", android.HelperCommand("com.example.app"))
+	fmt.Println("Run in adb shell:", router.HelperCommand())
 }
 hecate := android.DeviceID(8, "92:76:4E:52:FF:C7") // TYPE_BLUETOOTH_A2DP and its address
 err = router.SetRoute("com.spotify.music", hecate)
@@ -288,14 +290,42 @@ err = router.SetPlayTogether(true)
   playback change, or the helper starts or stops.
 
 Without the helper, `Apps` and `Devices` return `ErrHelperNotRunning`.
-Settings changed then are saved, and applied when it starts. Methods
-that talk to the helper block for up to a few seconds.
+Settings changed then are saved, and sent when it starts while you are
+subscribed. The helper also keeps the last settings it was sent, and
+applies them itself when it starts again. Methods that talk to the
+helper block for up to a few seconds.
+
+A Go app built with `gogio` needs Android 13 (`-minsdk 33` is the
+honest setting) and nothing else; the `INTERNET` permission `gogio`
+adds for the `net` package is the one the router needs:
+
+```sh
+gogio -target android -minsdk 33 -appid com.example.app .
+```
+
+### From a computer
+
+`Options.ADB` drives the helper of an app installed on a phone connected
+over `adb`, through a forwarded port. The app has to include the helper
+(either way above); it need not be running. Settings are kept on the
+computer, in `Dir`:
+
+```go
+phone := &android.ADB{Serial: "R58M…"} // Path "" uses adb on the PATH
+if err := phone.StartHelper("com.example.app"); err != nil {
+	return err
+}
+router, err := android.NewRouter(android.Options{Dir: dir, Package: "com.example.app", ADB: phone})
+```
+
+From a computer, `Apps` lists the app itself too. The app's router and
+the computer's each send their whole state: whichever changes a setting
+last replaces the other's.
 
 ### In a Kotlin or Java app
 
 The `android/sona` library packages the same Go router through gomobile,
-together with the helper and the receiver that tells the router when the
-helper starts. Add it to your Gradle build as modules for now; it isn't
+together with the helper. Add it to your Gradle build as modules for now; it isn't
 published to a repository yet. Building it needs Go and the Android NDK:
 
 ```kotlin
@@ -323,16 +353,16 @@ Call the router off the main thread. gomobile binds only simple types,
 so lists come wrapped (`len`, `get`) and a route is one device ID, `""`
 for Android's choice.
 
-The library adds the `INTERNET` permission (the helper listens on a
-loopback port), package visibility for launchable apps and media
-players, and a receiver for the helper's start. Its R8 rules keep the
-helper and the Go binding when your release build is shrunk. It carries
+The library adds only the `INTERNET` permission (the helper listens on a
+loopback port). Its R8 rules keep the helper and the Go binding when
+your release build is shrunk. It carries
 the Go runtime, about 3 MB per ABI. `android/spike` is a complete
 example app, with a Quick Settings tile. See
 [ADR 0006](adr/0006-android-through-a-shell-user-helper.md) for how the
 helper works and its limits, and
 [ADR 0007](adr/0007-one-go-api-for-routing-apps.md) for why the router is
-Go.
+Go, and [ADR 0008](adr/0008-go-apps-and-computers-reach-the-helper.md)
+for how it finds the helper.
 
 ## Events and diagnostics
 

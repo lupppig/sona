@@ -182,6 +182,10 @@ reboot. Verified on one phone, an Infinix X6532C (Android 14 Go, API 34):
 - **Volume and mute:** setting them succeeds on every player of the app,
   including players it creates later. Nobody has yet confirmed by ear that
   the level changes.
+- **Where the router runs:** in a Kotlin app through the gomobile binding
+  (including an R8-shrunk release build), in a Go app built with `gogio`,
+  and on a Windows computer over `adb`, each finding and using the
+  helper.
 
 Not tested: Pixel and Samsung phones, Android 13 and 15 or later, phones
 that are not low-RAM ("Go") builds, USB audio devices, and calls while

@@ -1,7 +1,9 @@
 # ADR 0006: Android routes apps through a helper running as the shell user
 
 Status: accepted. The Android SDK is now Go, not Kotlin: see
-[ADR 0007](0007-one-go-api-for-routing-apps.md).
+[ADR 0007](0007-one-go-api-for-routing-apps.md). The helper is now found
+through a system property, without a token or receiver: see
+[ADR 0008](0008-go-apps-and-computers-reach-the-helper.md).
 
 ## Context
 

@@ -1,7 +1,10 @@
 # ADR 0007: One Go API routes apps on every platform; Android gets it through gomobile
 
 Status: accepted. Amends [ADR 0006](0006-android-through-a-shell-user-helper.md),
-whose Android SDK was a Kotlin library.
+whose Android SDK was a Kotlin library. Amended by
+[ADR 0008](0008-go-apps-and-computers-reach-the-helper.md): the helper is
+now Java and needs no receiver, so Go apps and computers use the router
+too.
 
 ## Context
 

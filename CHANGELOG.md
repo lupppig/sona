@@ -24,6 +24,14 @@ the public API may change between minor versions.
 - `android/sona`: the same router for Kotlin and Java apps, through
   gomobile, with the helper built in. `android/spike` is a test app
   with a Quick Settings tile. Verified on one phone so far.
+- Go apps built with Gio's `gogio` use `platform/android` directly:
+  importing it puts the helper (`sona-helper.jar`) in the APK.
+- `android.ADB` drives an app's helper on a phone from a computer, over
+  `adb`; `ADB.StartHelper` starts it.
+- The helper publishes its port in the system property
+  `debug.sona.<package>` and serves only its app, `adb` and root, so apps
+  need no receiver. It reapplies its last settings when it starts and
+  replaces an older helper for the same app.
 
 ### Changed
 

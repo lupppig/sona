@@ -22,6 +22,10 @@ CLASSPATH=$(pm path com.sona.spike | head -n 1 | cut -d: -f2) \
   app_process /system/bin io.github.lupppig.sona.helper.HelperMain com.sona.spike
 ```
 
+It publishes its port in the property `debug.sona.com.sona.spike`
+(`adb shell getprop debug.sona.com.sona.spike`), and a new helper asks
+the old one to exit.
+
 Later, Sona starts it itself over Wireless debugging after pairing once.
 
 ## Running it
@@ -44,6 +48,13 @@ tests run without a phone:
 ```sh
 go test ./platform/android                    # the Go router, against a fake helper
 cd android && ./gradlew :sona:testDebugUnitTest  # the helper's side
+```
+
+After changing the helper, update the jar Go apps built with `gogio`
+carry, which CI checks:
+
+```sh
+cd android && ./gradlew :sona:updateHelperJar
 ```
 
 ## What to try
