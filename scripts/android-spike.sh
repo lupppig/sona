@@ -30,13 +30,10 @@ cp spike/build/outputs/apk/debug/spike-debug.apk "$(wslpath "$appdata")/sona-dev
 "$adb" logcat -c
 "$adb" shell am start -n com.sona.spike/.MainActivity | tr -d '\r'
 
-# Start the helper as the shell user, from the app's own APK, replacing a
-# running one; this is SonaRouter.helperCommand. setsid and nohup keep it
-# running after adb disconnects; without its own stdin, adb would wait
-# for it.
-# Stopping it is a call of its own: pkill -f would match a shell whose
-# command line also starts the helper, and kill it.
-"$adb" shell 'pkill -f "[i]o.github.lupppig.sona.helper.HelperMain"' || true
+# Start the helper as the shell user, from the app's own APK; this is
+# HelperCommand. It asks a helper already running for the app to exit.
+# setsid and nohup keep it running after adb disconnects; without its own
+# stdin, adb would wait for it.
 "$adb" shell 'CLASSPATH=$(pm path com.sona.spike | head -n 1 | cut -d: -f2) setsid nohup app_process /system/bin io.github.lupppig.sona.helper.HelperMain com.sona.spike </dev/null >/dev/null 2>&1 &' | tr -d '\r'
 
 echo "Showing the spike's and the library's log; Ctrl+C to stop."

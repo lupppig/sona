@@ -4,28 +4,5 @@
     <!-- The app talks to its helper over a loopback socket. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Apps Sona can list: those the user can open, and media players. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-        <intent>
-            <action android:name="android.media.browse.MediaBrowserService" />
-        </intent>
-    </queries>
 
-    <application>
-        <!-- Receives the helper's port and token. Only the shell user and
-             the system hold this permission, so only they can send to it,
-             and no other app can point Sona at a helper of its own. -->
-        <receiver
-            android:name=".HelperReceiver"
-            android:exported="true"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL">
-            <intent-filter>
-                <action android:name="io.github.lupppig.sona.HELPER_STARTED" />
-            </intent-filter>
-        </receiver>
-    </application>
 </manifest>

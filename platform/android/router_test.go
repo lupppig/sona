@@ -9,8 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,9 +24,9 @@ import (
 // fakeHelper answers the helper's protocol from canned state, as the
 // helper in android/sona does on a phone.
 type fakeHelper struct {
-	t     *testing.T
-	ln    net.Listener
-	token string
+	t      *testing.T
+	ln     net.Listener
+	refuse atomic.Bool // close connections, as the helper does to apps it doesn't serve
 
 	mu       sync.Mutex
 	outputs  []map[string]any
@@ -32,6 +36,20 @@ type fakeHelper struct {
 	watchers []net.Conn
 }
 
+// testTransport reaches a fakeHelper; with none, the helper isn't running.
+type testTransport struct{ port atomic.Int64 }
+
+func (t *testTransport) dial() (net.Conn, error) {
+	return dialPort(portOrEmpty(int(t.port.Load())))
+}
+
+func portOrEmpty(port int) string {
+	if port == 0 {
+		return ""
+	}
+	return strconv.Itoa(port)
+}
+
 func startFakeHelper(t *testing.T, r *Router) *fakeHelper {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -39,7 +57,7 @@ func startFakeHelper(t *testing.T, r *Router) *fakeHelper {
 		t.Fatal(err)
 	}
 	h := &fakeHelper{
-		t: t, ln: ln, token: "secret",
+		t: t, ln: ln,
 		outputs: []map[string]any{
 			{"type": 2, "address": "", "name": "Speaker", "id": 3},
 			{"type": 8, "address": "92:76:4E:52:FF:C7", "name": "HECATE G2000", "id": 119},
@@ -54,9 +72,7 @@ func startFakeHelper(t *testing.T, r *Router) *fakeHelper {
 	}
 	t.Cleanup(h.stop)
 	go h.serve()
-	if err := r.HelperStarted(ln.Addr().(*net.TCPAddr).Port, h.token); err != nil {
-		t.Fatal(err)
-	}
+	r.t.(*testTransport).port.Store(int64(ln.Addr().(*net.TCPAddr).Port))
 	return h
 }
 
@@ -72,8 +88,7 @@ func (h *fakeHelper) serve() {
 
 func (h *fakeHelper) handle(c net.Conn) {
 	r := bufio.NewReader(c)
-	token, _ := r.ReadString('\n')
-	if strings.TrimSpace(token) != h.token {
+	if h.refuse.Load() {
 		c.Close()
 		return
 	}
@@ -150,6 +165,7 @@ func newRouter(t *testing.T, dir string) *Router {
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.t = &testTransport{}
 	t.Cleanup(func() { r.Close() })
 	return r
 }
@@ -252,7 +268,10 @@ func TestSettingsWaitForTheHelper(t *testing.T) {
 	// A new Router, as after the app restarts, reads them back, and
 	// sends them when the helper starts.
 	r2 := newRouter(t, dir)
+	changes, stop := r2.Subscribe()
+	defer stop()
 	h := startFakeHelper(t, r2)
+	wait(t, changes, "the helper starting")
 	if !r2.HelperRunning() {
 		t.Fatal("helper not running")
 	}
@@ -302,12 +321,88 @@ func TestInvalidSettingsAreRefused(t *testing.T) {
 	}
 }
 
-func TestAHelperWithAnotherTokenIsNotUsed(t *testing.T) {
+func TestAHelperRefusingTheAppIsNotRunning(t *testing.T) {
 	r := newRouter(t, t.TempDir())
 	h := startFakeHelper(t, r)
-	h.token = "a helper started since" // not the token the Router has
+	h.refuse.Store(true) // as a helper started for another app would
 	if r.HelperRunning() {
-		t.Error("a helper refusing the token counts as running")
+		t.Error("a helper refusing the app counts as running")
+	}
+	if _, err := r.Devices(); !errors.Is(err, ErrHelperNotRunning) {
+		t.Errorf("Devices: %v, want ErrHelperNotRunning", err)
+	}
+}
+
+// TestThroughADB drives a fake helper through a fake adb, which answers
+// getprop with the helper's port and forwards a port to itself, as
+// adb forward does on a computer.
+func TestThroughADB(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake adb is a shell script")
+	}
+	scratch := newRouter(t, t.TempDir())
+	h := startFakeHelper(t, scratch)
+	port := h.ln.Addr().(*net.TCPAddr).Port
+	dir := t.TempDir()
+	log := filepath.Join(dir, "adb.log")
+	adb := filepath.Join(dir, "adb")
+	script := `#!/bin/sh
+echo "$@" >> '` + log + `'
+[ "$1" = -s ] && shift 2
+case "$1 $2" in
+"shell getprop") echo ` + strconv.Itoa(port) + ` ;;
+"forward tcp:0") echo "$3" | cut -d: -f2 ;;
+"shell CLASSPATH"*) ;;
+*) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`
+	must(t, os.WriteFile(adb, []byte(script), 0o755))
+
+	a := &ADB{Path: adb, Serial: "phone1"}
+	must(t, a.StartHelper("com.sona.app"))
+	r, err := NewRouter(Options{Dir: t.TempDir(), Package: "com.sona.app", ADB: a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	apps, err := r.Apps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// From a computer, the app itself is listed too.
+	if !slices.ContainsFunc(apps, func(a sona.App) bool { return a.ID == "com.sona.app" }) {
+		t.Errorf("apps through adb: %+v", apps)
+	}
+	must(t, r.SetMuted("com.spotify.music", true))
+	if got := h.lastApply(t)["apps"].([]any); len(got) != 1 {
+		t.Errorf("sent %v", got)
+	}
+
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := string(b)
+	if !strings.Contains(calls, "-s phone1 shell "+HelperCommand("com.sona.app")) {
+		t.Errorf("the helper wasn't started:\n%s", calls)
+	}
+	// The port is forwarded once, not for each request.
+	if n := strings.Count(calls, "forward tcp:0 tcp:"+strconv.Itoa(port)); n != 1 {
+		t.Errorf("forwarded %d times:\n%s", n, calls)
+	}
+}
+
+func TestOwnPackage(t *testing.T) {
+	for cmdline, want := range map[string]string{
+		"com.sona.app\x00":            "com.sona.app",
+		"com.sona.app:background\x00": "com.sona.app",
+		"/usr/bin/go\x00test\x00":     "",
+		"":                            "",
+	} {
+		got, err := packageOf(cmdline)
+		if got != want || (want == "") != errors.Is(err, sona.ErrInvalidConfig) {
+			t.Errorf("packageOf(%q) = %q, %v; want %q", cmdline, got, err, want)
+		}
 	}
 }
 

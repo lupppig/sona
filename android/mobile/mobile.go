@@ -19,7 +19,7 @@ type Router struct {
 }
 
 // NewRouter returns a Router keeping its settings in dir, for the app
-// with package pkg.
+// with package pkg, using the helper started for it.
 func NewRouter(dir, pkg string) (*Router, error) {
 	r, err := android.NewRouter(android.Options{Dir: dir, Package: pkg})
 	if err != nil {
@@ -31,17 +31,6 @@ func NewRouter(dir, pkg string) (*Router, error) {
 // HelperCommand returns the adb shell command that starts the helper of
 // the app with package pkg.
 func HelperCommand(pkg string) string { return android.HelperCommand(pkg) }
-
-// HelperStarted records the helper's port and token and sends it the
-// settings kept in dir. The library's receiver calls it.
-func HelperStarted(dir, pkg string, port int, token string) error {
-	r, err := android.NewRouter(android.Options{Dir: dir, Package: pkg})
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	return r.HelperStarted(port, token)
-}
 
 // HelperRunning reports whether the helper is running and answering.
 func (r *Router) HelperRunning() bool { return r.r.HelperRunning() }

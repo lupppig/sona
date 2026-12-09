@@ -1,6 +1,6 @@
 {
 	"cmd": "apply",
-	"protocol": 2,
+	"protocol": 3,
 	"playTogether": true,
 	"apps": [
 		{"uid": 10180, "gain": 0},

@@ -23,11 +23,17 @@ var _ sona.AppRouter = (*Router)(nil)
 // Options configures a Router.
 type Options struct {
 	// Dir is a directory private to the app, where the Router keeps its
-	// settings and the helper's address: the app's files directory
-	// (Context.getFilesDir) or a folder in it. Required.
+	// settings: the app's files directory (Context.getFilesDir, or Gio's
+	// app.DataDir) or a folder in it. Required.
 	Dir string
-	// Package is the app's own package name, which Apps leaves out.
+	// Package is the package of the app whose helper to use. In an app,
+	// empty means the app's own. With ADB it is required.
 	Package string
+	// ADB, if set, reaches the helper on a phone from this computer,
+	// through adb, instead of from the app on the phone. The Router's
+	// settings are then this computer's: whichever router changes a
+	// setting last sets them all.
+	ADB *ADB
 	// Logger receives routing messages. Nil discards them.
 	Logger *slog.Logger
 }
@@ -54,6 +60,7 @@ type Options struct {
 type Router struct {
 	dir string
 	pkg string
+	t   transport
 	log *slog.Logger
 
 	mu       sync.Mutex
@@ -76,7 +83,23 @@ func NewRouter(opts Options) (*Router, error) {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	r := &Router{dir: opts.Dir, pkg: opts.Package, log: log}
+	pkg := opts.Package
+	var t transport
+	if opts.ADB != nil {
+		if pkg == "" {
+			return nil, fmt.Errorf("%w: android: Options.Package is required with ADB", sona.ErrInvalidConfig)
+		}
+		t = opts.ADB.transport(pkg)
+	} else {
+		if pkg == "" {
+			var err error
+			if pkg, err = ownPackage(); err != nil {
+				return nil, err
+			}
+		}
+		t = onPhone{pkg}
+	}
+	r := &Router{dir: opts.Dir, pkg: pkg, t: t, log: log}
 	s, err := loadSettings(opts.Dir)
 	if err != nil {
 		return nil, err
@@ -87,18 +110,12 @@ func NewRouter(opts Options) (*Router, error) {
 
 // HelperRunning reports whether the helper is running and answering.
 func (r *Router) HelperRunning() bool {
-	return call(r.dir, map[string]any{"cmd": "hello"}, nil) == nil
+	return call(r.t, map[string]any{"cmd": "hello"}, nil) == nil
 }
 
-// HelperStarted records where the helper listens and sends it the
-// settings. The app's receiver calls it with what the helper announced.
-func (r *Router) HelperStarted(port int, token string) error {
-	if err := writeAddress(r.dir, address{Port: port, Token: token}); err != nil {
-		return err
-	}
-	r.log.Info("helper started", "port", port)
-	return r.push()
-}
+// HelperCommand returns the adb shell command that starts the helper of
+// the Router's app; see the package function HelperCommand.
+func (r *Router) HelperCommand() string { return HelperCommand(r.pkg) }
 
 type output struct {
 	Type    int    `json:"type"`
@@ -126,7 +143,7 @@ func (r *Router) outputs() ([]output, error) {
 	var reply struct {
 		Outputs []output `json:"outputs"`
 	}
-	err := call(r.dir, map[string]any{"cmd": "outputs"}, &reply)
+	err := call(r.t, map[string]any{"cmd": "outputs"}, &reply)
 	return reply.Outputs, err
 }
 
@@ -158,7 +175,7 @@ func (r *Router) Apps() ([]sona.App, error) {
 			Likely  bool   `json:"likely"`
 		} `json:"apps"`
 	}
-	if err := call(r.dir, map[string]any{"cmd": "apps"}, &apps); err != nil {
+	if err := call(r.t, map[string]any{"cmd": "apps"}, &apps); err != nil {
 		return nil, err
 	}
 	var players struct {
@@ -168,7 +185,7 @@ func (r *Router) Apps() ([]sona.App, error) {
 			DeviceID int `json:"deviceId"`
 		} `json:"players"`
 	}
-	if err := call(r.dir, map[string]any{"cmd": "players"}, &players); err != nil {
+	if err := call(r.t, map[string]any{"cmd": "players"}, &players); err != nil {
 		return nil, err
 	}
 	outs, err := r.outputs()
@@ -182,7 +199,7 @@ func (r *Router) Apps() ([]sona.App, error) {
 
 	byUID := make(map[int]int) // to the app's index in apps.Apps
 	for i, a := range apps.Apps {
-		if a.Package != r.pkg {
+		if a.Package != r.self() {
 			byUID[a.UID] = i
 		}
 	}
@@ -230,7 +247,7 @@ func (r *Router) Apps() ([]sona.App, error) {
 	}
 	var others []sona.App
 	for i, a := range apps.Apps {
-		if _, isPlaying := playingOn[i]; isPlaying || a.Package == r.pkg {
+		if _, isPlaying := playingOn[i]; isPlaying || a.Package == r.self() {
 			continue
 		}
 		if _, has := r.settings.Apps[a.Package]; a.Likely || has || slices.Contains(r.settings.Seen, a.Package) {
@@ -332,7 +349,7 @@ func (r *Router) push() error {
 			UID     int    `json:"uid"`
 		} `json:"apps"`
 	}
-	err := call(r.dir, map[string]any{"cmd": "apps"}, &apps)
+	err := call(r.t, map[string]any{"cmd": "apps"}, &apps)
 	if errors.Is(err, ErrHelperNotRunning) {
 		return nil
 	}
@@ -346,7 +363,7 @@ func (r *Router) push() error {
 	r.mu.Lock()
 	req := applyRequest(r.settings, uids)
 	r.mu.Unlock()
-	if err := call(r.dir, req, nil); err != nil {
+	if err := call(r.t, req, nil); err != nil {
 		return err
 	}
 	r.log.Info("settings sent to the helper", "apps", len(req["apps"].([]map[string]any)))
@@ -388,10 +405,23 @@ func gain(a appSettings) float64 {
 	return float64(a.Volume) * float64(a.Volume)
 }
 
+// self is the package Apps leaves out: the app itself, which isn't one
+// to route. From a computer, every app is listed.
+func (r *Router) self() string {
+	if _, ok := r.t.(adbTransport); ok {
+		return ""
+	}
+	return r.pkg
+}
+
 // Subscribe returns a channel that receives a value after outputs
 // connect or disconnect, an app starts or stops playing, or the helper
 // starts or stops, and a function that stops it. Changes that come
 // faster than they are received are merged.
+//
+// While subscribed, the Router sends its settings to the helper each
+// time it connects to one, such as after the helper is started again.
+// A helper also applies the last settings it was sent when it starts.
 func (r *Router) Subscribe() (<-chan struct{}, func()) {
 	ch := make(chan struct{}, 1)
 	stop := make(chan struct{})
@@ -404,12 +434,19 @@ func (r *Router) Subscribe() (<-chan struct{}, func()) {
 	r.stops = append(r.stops, stop)
 	r.mu.Unlock()
 	go func() {
-		watch(r.dir, time.Second, stop, func() {
+		changed := func() {
 			select {
 			case ch <- struct{}{}:
 			default:
 			}
-		})
+		}
+		connected := func() {
+			if err := r.push(); err != nil {
+				r.log.Warn("sending the settings to the helper failed", "err", err)
+			}
+			changed()
+		}
+		watch(r.t, time.Second, stop, connected, changed)
 		close(ch)
 	}()
 	var once sync.Once
