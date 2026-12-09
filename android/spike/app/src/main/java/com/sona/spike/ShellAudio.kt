@@ -18,7 +18,7 @@ import android.os.Process
  *   device moves that app's audio there.
  * These are system APIs, hidden from apps, so everything is reflection.
  */
-class ShellAudio(private val context: Context) {
+class ShellAudio(val context: Context) {
     // android.media.audiopolicy constants, stable since Android 9.
     private val ruleMatchUid = 1 shl 2
     private val routeFlagRender = 1
@@ -121,6 +121,9 @@ class ShellAudio(private val context: Context) {
             at.getDeclaredField("sCurrentActivityThread").apply { isAccessible = true }.set(null, thread)
             at.getDeclaredField("mSystemThread").apply { isAccessible = true }.setBoolean(thread, true)
             val system = at.getDeclaredMethod("getSystemContext").invoke(thread) as Context
+            // Connects the framework to updatable system modules, such as
+            // Bluetooth, as app processes do when they start.
+            at.getDeclaredMethod("initializeMainlineModules").invoke(null)
             return ShellContext(system)
         }
     }
