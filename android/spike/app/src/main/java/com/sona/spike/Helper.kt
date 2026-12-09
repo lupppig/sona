@@ -40,6 +40,11 @@ object HelperMain {
         Looper.prepareMainLooper()
         val main = Handler(Looper.getMainLooper())
         val audio = ShellAudio(ShellAudio.shellContext())
+        if (args.isNotEmpty()) {
+            cli(args, audio)
+            // Binder threads would keep the process alive.
+            System.exit(0)
+        }
         val token = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
         log("helper started as uid ${android.os.Process.myUid()} on port ${server.localPort}")
@@ -96,6 +101,38 @@ object HelperMain {
             else -> error("unknown command $cmd")
         }
         return reply.put("ok", true)
+    }
+
+    /**
+     * Runs one request from the command line, for debugging over adb:
+     *   devices | players | route <uid> <deviceId> [seconds] | volume <uid> <0..1>
+     * A route lasts as long as the process, so route keeps it for the
+     * given seconds (30 by default).
+     */
+    private fun cli(args: Array<String>, audio: ShellAudio) {
+        try {
+            when (args[0]) {
+                "devices" -> for (d in audio.am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                    println("${d.id}\ttype ${d.type}\t${d.productName}\t${d.address}")
+                }
+                "players" -> for (p in audio.players()) {
+                    println("uid ${p.uid}\tpid ${p.pid}\tusage ${p.usage}\tstate ${p.state}\tdevice ${p.deviceId}")
+                }
+                "route" -> {
+                    audio.route(args[1].toInt(), args[2].toInt())
+                    val seconds = args.getOrNull(3)?.toLong() ?: 30
+                    println("routed; holding for $seconds s")
+                    Thread.sleep(seconds * 1000)
+                    for (p in audio.players()) println("uid ${p.uid}\tdevice ${p.deviceId}\tstate ${p.state}")
+                }
+                "volume" -> println("set ${audio.setVolume(args[1].toInt(), args[2].toFloat())} players")
+                else -> println("unknown command ${args[0]}")
+            }
+        } catch (e: Throwable) {
+            val cause = generateSequence(e) { it.cause }.last()
+            println("FAILED: ${cause.javaClass.name}: ${cause.message}")
+            e.printStackTrace(System.out)
+        }
     }
 
     /** Tells the app where the helper listens, and its token. */

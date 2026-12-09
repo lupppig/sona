@@ -4,6 +4,7 @@ import android.content.AttributionSource
 import android.content.Context
 import android.content.ContextWrapper
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Process
@@ -77,6 +78,15 @@ class ShellAudio(private val context: Context) {
             .getConstructor(ruleClass).newInstance(rule)
         mixBuilder.javaClass.getMethod("setRouteFlags", Int::class.javaPrimitiveType).invoke(mixBuilder, routeFlagRender)
         mixBuilder.javaClass.getMethod("setDevice", AudioDeviceInfo::class.java).invoke(mixBuilder, device)
+        // Without a format, the mix gets one with no channel mask, which the
+        // audio service rejects. For a mix that renders to a device, the
+        // format doesn't convert anything.
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(48000)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+            .build()
+        mixBuilder.javaClass.getMethod("setFormat", AudioFormat::class.java).invoke(mixBuilder, format)
         val mix = mixBuilder.javaClass.getMethod("build").invoke(mixBuilder)
 
         val policyBuilder = Class.forName("android.media.audiopolicy.AudioPolicy\$Builder")
