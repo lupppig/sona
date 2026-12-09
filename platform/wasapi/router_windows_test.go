@@ -117,13 +117,17 @@ func TestRouter(t *testing.T) {
 	}
 }
 
-func findRouterApp(t *testing.T, r *Router, exe string) App {
+func findRouterApp(t *testing.T, r *Router, exe string) sona.App {
 	t.Helper()
-	for _, a := range r.Apps() {
-		if strings.EqualFold(a.Executable, exe) {
+	apps, err := r.Apps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range apps {
+		if strings.EqualFold(a.ID, exe) {
 			return a
 		}
 	}
-	t.Fatalf("router does not list %s; apps: %+v", exe, r.Apps())
-	return App{}
+	t.Fatalf("router does not list %s; apps: %+v", exe, apps)
+	return sona.App{}
 }

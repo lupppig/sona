@@ -8,6 +8,19 @@ the public API may change between minor versions.
 
 ## [Unreleased]
 
+### Engine
+
+- `sona.AppRouter`, one API for routing other applications on every
+  platform that allows it, with the shared `sona.App` and
+  `sona.OutputDevice` types.
+
+### Changed
+
+- `wasapi.Router` implements `sona.AppRouter`. `Apps` returns
+  `[]sona.App` and an error, and an application's executable path is now
+  its `ID`; `wasapi.App` and its `ProcessIDs` are gone. New `Devices`
+  lists output devices.
+
 ## [0.1.0] - 2026-12-07
 
 First release. Windows only.

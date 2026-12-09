@@ -266,7 +266,7 @@ func (c *controller) refresh() {
 	devices := c.backend.Devices()
 	sort.Slice(devices, func(i, j int) bool { return strings.ToLower(devices[i].Name) < strings.ToLower(devices[j].Name) })
 	stats := c.engine.Stats()
-	apps := c.router.Apps()
+	apps, _ := c.router.Apps() // Windows' router doesn't fail here
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -315,7 +315,7 @@ func (c *controller) refresh() {
 		}
 	}
 	for _, a := range apps {
-		v := appView{Key: a.Executable, Name: a.Name, Icon: c.icon(a.Executable), Playing: a.Playing, Volume: a.Volume, Muted: a.Muted}
+		v := appView{Key: a.ID, Name: a.Name, Icon: c.icon(a.ID), Playing: a.Playing, Volume: a.Volume, Muted: a.Muted}
 		for _, id := range a.PlayingOn {
 			v.PlayingOn = append(v.PlayingOn, names[id])
 		}

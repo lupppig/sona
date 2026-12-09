@@ -33,30 +33,16 @@ type RouterOptions struct {
 	Routes map[string][]sona.DeviceID
 }
 
-// App is an application with audio sessions, as a Router sees it.
-type App struct {
-	// Executable is the full path of the application's executable. Windows
-	// keys per-application settings by it, so the Router does too.
-	Executable string
-	// Name is the application's display name, see AppName.
-	Name string
+// app is an application with audio sessions, as a Router sees it: the
+// shared sona.App, keyed by executable, and its processes.
+type app struct {
+	sona.App
 	// ProcessIDs are the processes of the application that have audio
 	// sessions.
 	ProcessIDs []uint32
-	// Playing reports whether any of its sessions is active.
-	Playing bool
-	// Volume and Muted are its settings in the Windows volume mixer (of its
-	// first session, if they differ).
-	Volume float32
-	Muted  bool
-	// PlayingOn lists the devices it has active sessions on.
-	PlayingOn []sona.DeviceID
-	// Route is the routing Sona manages for it, nil if none. See
-	// Router.SetRoute.
-	Route []sona.DeviceID
-	// Err is the last error applying its route, or nil.
-	Err error
 }
+
+var _ sona.AppRouter = (*Router)(nil)
 
 // Router routes applications to output devices with the two mechanisms
 // Windows allows. For a route [A, B, C], the application is moved to A
@@ -85,7 +71,7 @@ type Router struct {
 	applied  map[string]sona.DeviceID   // primary device last set, "" for cleared
 	errs     map[string]error
 	captures map[uint32]*routerCapture
-	apps     []App
+	apps     []app
 
 	stop chan struct{}
 	done chan struct{}
@@ -132,18 +118,33 @@ func NewRouter(engine *sona.Engine, opts RouterOptions) (*Router, error) {
 func appKey(executable string) string { return strings.ToLower(executable) }
 
 // Apps returns the applications with audio sessions, sorted by name, as of
-// the last poll or change.
-func (r *Router) Apps() []App {
+// the last poll or change. Their ID is the executable's path, which
+// Windows keys per-application settings by; Volume and Muted are their
+// settings in the Windows volume mixer (of the first session, if they
+// differ). It doesn't fail: the error is for sona.AppRouter.
+func (r *Router) Apps() ([]sona.App, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	apps := make([]App, len(r.apps))
+	apps := make([]sona.App, len(r.apps))
 	for i, a := range r.apps {
-		a.ProcessIDs = slices.Clone(a.ProcessIDs)
 		a.PlayingOn = slices.Clone(a.PlayingOn)
 		a.Route = slices.Clone(a.Route)
-		apps[i] = a
+		apps[i] = a.App
 	}
-	return apps
+	return apps, nil
+}
+
+// Devices returns the active output devices, by endpoint ID.
+func (r *Router) Devices() ([]sona.OutputDevice, error) {
+	devices, err := OutputDevices()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]sona.OutputDevice, len(devices))
+	for i, d := range devices {
+		out[i] = sona.OutputDevice{ID: d.ID, Name: d.Name, Default: d.Default}
+	}
+	return out, nil
 }
 
 // Routes returns the routes the Router manages, keyed by executable, for
@@ -213,7 +214,7 @@ func (r *Router) eachProcess(executable string, fn func(pid uint32) error) error
 	var pids []uint32
 	r.mu.Lock()
 	for _, a := range r.apps {
-		if appKey(a.Executable) == key {
+		if appKey(a.ID) == key {
 			pids = a.ProcessIDs
 		}
 	}
@@ -301,7 +302,7 @@ func (r *Router) refresh() error {
 	wantCapture := make(map[uint32]string)
 	for i := range apps {
 		a := &apps[i]
-		key := appKey(a.Executable)
+		key := appKey(a.ID)
 		route, managed := routes[key]
 		a.Route = route
 		var primary sona.DeviceID
@@ -343,7 +344,7 @@ func (r *Router) refresh() error {
 		return err
 	}
 	for i := range apps {
-		apps[i].Err = errs[appKey(apps[i].Executable)]
+		apps[i].Err = errs[appKey(apps[i].ID)]
 	}
 
 	r.mu.Lock()
@@ -410,9 +411,9 @@ func (r *Router) reconcileCaptures(want map[uint32]string, routes map[string][]s
 
 // groupSessions turns sessions into applications keyed by executable,
 // leaving out this process and sessions whose executable is unknown.
-func groupSessions(sessions []Session) []App {
+func groupSessions(sessions []Session) []app {
 	self := uint32(os.Getpid())
-	byKey := make(map[string]*App)
+	byKey := make(map[string]*app)
 	var order []string
 	for _, s := range sessions {
 		if s.ProcessID == self || s.Executable == "" {
@@ -421,7 +422,7 @@ func groupSessions(sessions []Session) []App {
 		key := appKey(s.Executable)
 		a := byKey[key]
 		if a == nil {
-			a = &App{Executable: s.Executable, Name: AppName(s.Executable), Volume: s.Volume, Muted: s.Muted}
+			a = &app{App: sona.App{ID: s.Executable, Name: AppName(s.Executable), Volume: s.Volume, Muted: s.Muted}}
 			byKey[key] = a
 			order = append(order, key)
 		}
@@ -435,7 +436,7 @@ func groupSessions(sessions []Session) []App {
 			}
 		}
 	}
-	apps := make([]App, 0, len(order))
+	apps := make([]app, 0, len(order))
 	for _, k := range order {
 		apps = append(apps, *byKey[k])
 	}
