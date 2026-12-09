@@ -7,12 +7,12 @@ plugins {
 
 android {
     namespace = "com.sona.spike"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         applicationId = "com.sona.spike"
         // MODIFY_AUDIO_ROUTING is the shell user's from Android 13.
         minSdk = 33
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "spike"
     }
