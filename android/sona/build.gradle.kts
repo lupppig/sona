@@ -3,9 +3,9 @@
 // the shell user. See docs/adr/0006-android-through-a-shell-user-helper.md.
 //
 // The router is Go (platform/android), built with gomobile from the
-// binding in ../mobile; this library adds the helper, which has to be
-// Kotlin, and the receiver that connects the two. Building it needs Go
-// and the NDK below.
+// binding in ../mobile; this library adds the helper, which is Java
+// because Android's audio routing exists only in its Java framework.
+// Building it needs Go and the NDK below.
 plugins {
     id("com.android.library")
 }
@@ -91,6 +91,37 @@ val unpackGo by tasks.registering(UnpackGo::class) {
 }
 androidComponents.onVariants { variant ->
     variant.sources.jniLibs?.addGeneratedSourceDirectory(unpackGo, UnpackGo::jni)
+}
+
+// The helper as a jar in platform/android, where gogio finds it: a Go
+// app built with gogio that imports platform/android carries the helper
+// in its APK, as apps using this library do. Java 8 class files, which
+// gogio's d8 takes. Run after changing the helper; CI checks it is
+// current.
+val helperClasses by tasks.registering(JavaCompile::class) {
+    source = fileTree("src/main/java") { include("io/github/lupppig/sona/helper/*.java") }
+    destinationDirectory.set(layout.buildDirectory.dir("helper/classes"))
+    sourceCompatibility = "1.8"
+    targetCompatibility = "1.8"
+    options.compilerArgs.addAll(listOf("-Xlint:-options", "-g:source,lines"))
+    options.bootstrapClasspath = files(sdk.bootClasspath)
+    classpath = files(project(":hidden-stubs").tasks.named("jar"))
+}
+val helperJar by tasks.registering(Jar::class) {
+    description = "Builds the helper as a jar for Go apps built with gogio"
+    from(helperClasses) { include("**/*.class") }
+    archiveFileName.set("sona-helper.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("helper"))
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+tasks.register("updateHelperJar") {
+    description = "Puts the helper's jar in platform/android"
+    val from = helperJar.flatMap { it.archiveFile }
+    val to = repo.resolve("platform/android/sona-helper.jar")
+    inputs.file(from)
+    outputs.file(to)
+    doLast { from.get().asFile.copyTo(to, overwrite = true) }
 }
 
 dependencies {

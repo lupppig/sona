@@ -95,7 +95,7 @@ jobs:
   android:
     # The Android library: the Go router's binding, vetted, and built with
     # gomobile into the library; the helper's unit tests, which need no
-    # phone; and release builds of the library and of the spike app. The
+    # phone; that the helper's jar for gogio apps is current; and release builds of the library and of the spike app. The
     # spike's is shrunk with R8, which checks the library's rules keep its
     # helper and the binding. The Go router itself is tested by the test
     # job: it is plain Go.
@@ -119,3 +119,11 @@ jobs:
       # The runner's Android SDK is used; Gradle installs the NDK and any
       # missing platform itself.
       - run: ./gradlew --no-daemon :sona:testDebugUnitTest :sona:assembleRelease :spike:assembleRelease
+      # platform/android carries the helper as a jar for Go apps built
+      # with gogio; it must match the helper's source.
+      - run: ./gradlew --no-daemon :sona:updateHelperJar
+      - run: |
+          git diff --exit-code -- ../platform/android/sona-helper.jar || {
+            echo "::error::platform/android/sona-helper.jar is out of date: run ./gradlew :sona:updateHelperJar in android and commit it"
+            exit 1
+          }
