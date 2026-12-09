@@ -124,10 +124,14 @@ class MainActivity : Activity() {
 
         heading("Playing")
         val all = reply.getJSONArray("players")
-        val players = (0 until all.length()).map { all.getJSONObject(it) }
-        if (players.isEmpty()) line("Nothing is playing. Start music in another app, then Refresh.")
+        // Apps with a player that is playing (state 2, PLAYER_STATE_STARTED);
+        // idle players, such as the system's sound effects, are left out.
+        val playingUids = (0 until all.length()).map { all.getJSONObject(it) }
+            .filter { it.getInt("state") == 2 }.map { it.getInt("uid") }.toSet()
+        val players = (0 until all.length()).map { all.getJSONObject(it) }.filter { it.getInt("uid") in playingUids }
+        if (players.isEmpty()) line("Nothing is playing.")
         for ((uid, ps) in players.groupBy { it.getInt("uid") }) {
-            val name = packageManager.getPackagesForUid(uid)?.joinToString() ?: "uid $uid"
+            val name = packageManager.getPackagesForUid(uid)?.firstOrNull()?.let(::label) ?: "uid $uid"
             val routed = ps.any { it.getBoolean("routed") }
             line("$name (uid $uid)${if (routed) " · ROUTED" else ""}", bold = true)
             for (p in ps) {
@@ -150,6 +154,45 @@ class MainActivity : Activity() {
                     },
                 ),
             )
+        }
+
+        // Apps that aren't playing, so their output can be chosen ahead.
+        val playingPkgs = players.mapNotNull { packageManager.getPackagesForUid(it.getInt("uid"))?.firstOrNull() }.toSet()
+        worker.execute {
+            val apps = AudioApps.find(applicationContext).filter { it !in playingPkgs }
+            runOnUiThread { showOthers(apps, devices) }
+        }
+    }
+
+    private fun showOthers(apps: List<String>, devices: List<AudioDeviceInfo>) {
+        if (apps.isEmpty()) return
+        heading("Other apps with sound")
+        val saved = RouteStore.all(this)
+        for (pkg in apps.sortedBy { label(it).lowercase() }) {
+            val route = saved[pkg]
+            line("${label(pkg)}  ·  ${devices.firstOrNull { route?.matches(it) == true }?.let(::deviceName) ?: "default"}", bold = true)
+            val choices = devices.map { d ->
+                "→ ${typeName(d.type)}" to {
+                    saveRouteFor("routing ${label(pkg)}", pkg, d) { note("${label(pkg)} will play on ${deviceName(d)}") }
+                }
+            }
+            row(if (route == null) choices else choices + ("Default" to { saveRouteFor("resetting ${label(pkg)}", pkg, null) { note("reset ${label(pkg)}") } }))
+        }
+    }
+
+    private fun label(pkg: String) = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (_: Exception) {
+        pkg
+    }
+
+    private fun saveRouteFor(what: String, pkg: String, d: AudioDeviceInfo?, then: () -> Unit) = worker.execute {
+        try {
+            RouteStore.choose(applicationContext, pkg, d)
+            runOnUiThread { then(); refresh() }
+        } catch (e: Exception) {
+            Log.e(TAG, "failed $what", e)
+            runOnUiThread { note("FAILED $what: ${e.message}") }
         }
     }
 

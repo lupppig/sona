@@ -30,7 +30,9 @@ object AudioApps {
         }
         found += seen(context)
         found += RouteStore.all(context).keys
-        return found.filter { it != context.packageName && pm.getLaunchIntentForPackage(it) != null }
+        val apps = found.filter { it != context.packageName && pm.getLaunchIntentForPackage(it) != null }
+        Log.i("SonaSpike", "apps with sound: ${apps.size} of ${found.size} candidates: $apps")
+        return apps
     }
 
     /** Remembers that pkg played audio, so it is listed from now on. */
