@@ -12,5 +12,7 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "sona-android-spike"
-include(":app", ":hidden-stubs")
+rootProject.name = "sona-android"
+// sona: the library. spike: the app that tested it on phones, its first
+// user. hidden-stubs: system API classes to compile against.
+include(":sona", ":spike", ":hidden-stubs")

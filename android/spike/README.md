@@ -1,26 +1,26 @@
 # Android spike
 
-Throwaway code that answers the first question of
+The app that answered the first question of
 [the Android plan](../../docs/ANDROID_PLAN.md): as Android's shell user,
-can an app move another app to an output device and set its volume? The
-answer goes into an ADR; the real app is written after it.
+can an app move another app to an output device and set its volume? It
+can; [ADR 0006](../../docs/adr/0006-android-through-a-shell-user-helper.md)
+records what was found. The spike is now the first app built on the Sona
+library, [`../sona`](../sona), and the place to try it on a phone.
 
-The privileged part is built in, not borrowed from Shizuku: a helper in
-the app's own APK, started as the shell user with
+It shows the helper's state, the outputs and the apps, each with buttons
+for its output, a mute key and a volume fader. A Quick Settings tile and
+a notification open the same choices as a dialog over the app on screen,
+so YouTube can be moved without leaving it.
+
+The helper is built into the APK and started as the shell user over
+`adb`:
 
 ```sh
-CLASSPATH=<apk> app_process /system/bin com.sona.spike.HelperMain
+CLASSPATH=$(pm path com.sona.spike | head -n 1 | cut -d: -f2) \
+  app_process /system/bin io.github.lupppig.sona.helper.HelperMain com.sona.spike
 ```
 
-It holds the shell user's MODIFY_AUDIO_ROUTING, lists players by app,
-moves an app to a device (an audio policy matching its UID) and sets its
-players' volume (`PlayerProxy`). The app talks to it on a loopback port
-with a random token, which the helper hands to the app through a receiver
-that only the shell user and the system may send to. Audio policies last
-as long as the helper runs.
-
-For now the helper is started over USB. Later, Sona starts it itself over
-Wireless debugging after pairing once, so users install nothing else.
+Later, Sona starts it itself over Wireless debugging after pairing once.
 
 ## Running it
 
@@ -33,22 +33,31 @@ make android-spike
 
 It builds the APK, installs it with the Windows `adb.exe` (in
 `%LOCALAPPDATA%\sona-dev\android-sdk`, so it can reach USB), starts the
-app and the helper, and shows both logs (`SonaSpike`, `SonaHelper`). It
-needs a JDK 17 and the Android SDK (platform 36, build tools 36).
+app and the helper, and shows the logs (`SonaSpike`, `Sona`,
+`SonaHelper`). It needs a JDK 17 and the Android SDK (platform 37, build
+tools 37). The library's unit tests run without a phone:
+
+```sh
+cd android && ./gradlew :sona:testDebugUnitTest
+```
 
 ## What to try
 
-With music playing in one app (Spotify, YouTube Music) and, ideally, a
-Bluetooth speaker connected:
+With music playing in one app and, ideally, a Bluetooth speaker
+connected:
 
-1. The screen should say the helper runs as the shell user and list the
-   players with their apps' names.
-2. **Move** the music app to Bluetooth while another app (a video, a game)
-   keeps playing on the speaker. Does only the music move? Refresh: which
-   device do its players report?
-3. **Vol 20%**: does only that app get quieter?
-4. **Reset route**: does it go back?
-5. Stop the helper (run `make android-spike` again, which replaces it):
-   does the route end with it?
+1. The screen says the helper runs as the shell user and lists the
+   playing app under "Playing now", and other apps under "Other apps
+   with sound".
+2. **Move** the music app to Bluetooth while another app keeps playing
+   on the speaker. Only the music should move.
+3. **Fader**: drag it down. Only that app should get quieter, and stay
+   quieter on the next track.
+4. **Set ahead**: choose an output for an app that isn't playing, then
+   start it. It should play there from the start.
+5. **Let apps play together**, then start a video: the music should keep
+   playing.
+6. Run `make android-spike` again, which restarts the helper: the
+   settings should come back without touching anything.
 
 Write down the phone, Android version and what happened for each.

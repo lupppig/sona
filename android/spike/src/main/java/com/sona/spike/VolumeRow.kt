@@ -11,6 +11,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import io.github.lupppig.sona.App
+import io.github.lupppig.sona.SonaRouter
 import java.util.concurrent.ExecutorService
 
 /**
@@ -18,8 +20,9 @@ import java.util.concurrent.ExecutorService
  * Windows. Changes are saved and sent to the helper as the fader moves,
  * at most every 80 ms, and the last position is always sent.
  */
-fun volumeRow(activity: Activity, pkg: String, worker: ExecutorService): View {
-    val start = AppStore.get(activity, pkg)
+fun volumeRow(activity: Activity, router: SonaRouter, app: App, worker: ExecutorService): View {
+    val pkg = app.packageName
+    val start = app.settings
     var muted = start.muted
     val handler = Handler(Looper.getMainLooper())
     var pending: Float? = null
@@ -37,22 +40,22 @@ fun volumeRow(activity: Activity, pkg: String, worker: ExecutorService): View {
     }
     showMute()
 
-    fun save(change: (AppStore.Settings) -> AppStore.Settings) = worker.execute {
+    fun save(change: SonaRouter.() -> Unit) = worker.execute {
         try {
-            AppStore.update(activity.applicationContext, pkg, change)
+            router.change()
         } catch (e: Exception) {
             Log.e("SonaSpike", "saving $pkg's volume failed", e)
         }
     }
     val send = Runnable {
-        pending?.let { v -> save { it.copy(volume = v) } }
+        pending?.let { v -> save { setVolume(pkg, v) } }
         pending = null
     }
 
     mute.setOnClickListener {
         muted = !muted
         showMute()
-        save { it.copy(muted = muted) }
+        save { setMuted(pkg, muted) }
     }
     val fader = SeekBar(activity).apply {
         max = 100

@@ -1,4 +1,4 @@
-package com.sona.spike
+package io.github.lupppig.sona.helper
 
 import android.content.Context
 import android.media.AudioAttributes
@@ -21,7 +21,7 @@ import android.util.Log
  *
  * If the helper exits, Android takes focus decisions back.
  */
-class SharedFocus private constructor(private val am: AudioManager) : AudioPolicy.AudioPolicyFocusListener() {
+internal class SharedFocus private constructor(private val am: AudioManager) : AudioPolicy.AudioPolicyFocusListener() {
     private lateinit var policy: Any
     private val holders = mutableMapOf<String, AudioFocusInfo>() // by client ID
     private val interrupters = mutableSetOf<String>()

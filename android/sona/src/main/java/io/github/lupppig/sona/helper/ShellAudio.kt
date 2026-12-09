@@ -1,4 +1,4 @@
-package com.sona.spike
+package io.github.lupppig.sona.helper
 
 import android.content.AttributionSource
 import android.content.Context
@@ -8,6 +8,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Process
+import io.github.lupppig.sona.Output
 
 /**
  * The audio work, done in the helper process as the shell user, which
@@ -18,7 +19,7 @@ import android.os.Process
  *   device moves that app's audio there.
  * These are system APIs, hidden from apps, so everything is reflection.
  */
-class ShellAudio(val context: Context) {
+internal class ShellAudio(val context: Context) {
     // android.media.audiopolicy constants, stable since Android 9.
     private val ruleMatchUid = 1 shl 2
     private val routeFlagRender = 1
@@ -50,19 +51,14 @@ class ShellAudio(val context: Context) {
 
     fun routed(uid: Int) = policies.containsKey(uid)
 
-    /**
-     * A saved route: an app, by UID, and an output by type and address,
-     * which stay the same across reconnects where device IDs don't.
-     */
-    data class Want(val uid: Int, val type: Int, val address: String)
-
-    private val wanted = mutableMapOf<Int, Want>()
+    /** Saved routes: the output each app, by UID, should play on. */
+    private val wanted = mutableMapOf<Int, Output>()
     private val routedTo = mutableMapOf<Int, Int>() // UID to device ID
 
     /** Replaces the saved routes and applies them. */
-    fun setRoutes(routes: List<Want>) {
+    fun setRoutes(routes: Map<Int, Output>) {
         wanted.clear()
-        for (w in routes) wanted[w.uid] = w
+        wanted.putAll(routes)
         apply()
     }
 
@@ -75,17 +71,22 @@ class ShellAudio(val context: Context) {
     fun apply() {
         val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         for (uid in policies.keys.toList()) if (uid !in wanted) reset(uid)
-        for (w in wanted.values) {
-            val d = devices.firstOrNull { it.type == w.type && it.address == w.address }
-            if (d == null && w.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && activateBluetooth(w.address)) {
-                // The output comes back as a new device; its callback
-                // applies the route.
-                continue
-            }
-            if (d == null) {
-                reset(w.uid)
-            } else if (routedTo[w.uid] != d.id) {
-                route(w.uid, d.id)
+        for ((uid, out) in wanted) {
+            val d = devices.firstOrNull { out.matches(it) }
+            try {
+                if (d == null && out.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && activateBluetooth(out.address)) {
+                    // The output comes back as a new device; its callback
+                    // applies the route.
+                    continue
+                }
+                if (d == null) {
+                    reset(uid)
+                } else if (routedTo[uid] != d.id) {
+                    route(uid, d.id)
+                }
+            } catch (e: Exception) {
+                // One app's route failing mustn't stop the others.
+                android.util.Log.e("SonaHelper", "routing uid $uid failed", e)
             }
         }
     }
@@ -118,7 +119,7 @@ class ShellAudio(val context: Context) {
 
     // --- Per-app volume ----------------------------------------------------
 
-    /** Volumes by UID, linear in [0, 1], already 0 for muted apps. */
+    /** Gains by UID, in [0, 1], already 0 for muted apps. */
     private val volumes = mutableMapOf<Int, Float>()
     /** What each player, by its piid, was last set to, so each is set once. */
     private val applied = mutableMapOf<Int, Float>()
@@ -174,18 +175,6 @@ class ShellAudio(val context: Context) {
             override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = apply()
             override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = apply()
         }, handler)
-    }
-
-    /** Sets the volume of every player of uid, as the app itself would. */
-    fun setVolume(uid: Int, volume: Float): Int {
-        var n = 0
-        for (p in players().filter { it.uid == uid }) {
-            val proxy = AudioPlaybackConfiguration::class.java.getMethod("getPlayerProxy").invoke(p.config)
-                ?: error("no PlayerProxy: the configurations are anonymised, so this process isn't privileged")
-            proxy.javaClass.getMethod("setVolume", Float::class.javaPrimitiveType).invoke(proxy, volume)
-            n++
-        }
-        return n
     }
 
     /** Plays everything from uid on the output device with the given ID. */
