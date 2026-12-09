@@ -20,6 +20,54 @@ The project has three parts:
   `android/sona`, in Kotlin and Java, with a test app (`android/spike`).
   Early.
 
+## Uses
+
+**Everyday listening on Windows.** No setup beyond installing the app.
+
+- Spotify on Bluetooth headphones while a video or a game plays on the
+  laptop speakers.
+- One app on two devices at once, such as music on the speakers and in
+  your headphones while you move around the house.
+- Quieting one loud app, or muting a browser tab, without touching the
+  rest.
+- Keeping calls and voice chat in a headset while everything else plays
+  out loud.
+
+**Streaming and recording.** Send a game to the stream's output while
+voice chat stays in your headphones only. Sona can also capture an
+app's audio as a stream to route or mix.
+
+**Phones, for people comfortable with Developer options.** On Android
+13 and later:
+
+- Music on a Bluetooth speaker, with navigation, videos or games staying
+  on the phone.
+- A volume for each app.
+- Apps playing at once instead of pausing each other: a podcast with a
+  game, or music with navigation.
+
+Android lets only system apps do this. Sona gets the permission through
+a helper that is started over `adb`, so it suits developers and power
+users. It isn't yet ready for people who have never turned on Developer
+options; see [Status](#status).
+
+**Developers.** The SDK is a dependency-free Go library with uses of
+its own:
+
+- **Your own audio app**, with routing, mixing, per-stream volume and
+  device handling done for you: a DJ or practice tool, a soundboard, a
+  media player that sends different streams to different rooms.
+- **Controlling other apps' audio** through one Go API, `sona.AppRouter`,
+  on Windows and Android. Examples are a smart-home or kiosk controller,
+  an accessibility tool that keeps speech in one earbud and media on a
+  speaker, or a launcher that sets up audio per game.
+- **Test rigs:** routing and setting the volume of apps on real phones
+  over `adb` from Go tests, for QA of audio apps.
+
+**Dedicated devices.** Android tablets, car head units and kiosks set up
+once by someone technical, such as navigation on one speaker and music on
+another, or a spare phone driving several speakers.
+
 ## Status
 
 Early development (Stage 5 of 5: hardening). What works today:
