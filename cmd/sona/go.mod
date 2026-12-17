@@ -1,11 +1,11 @@
 module github.com/lupppig/sona/cmd/sona
 
-go 1.25.0
+go 1.26.0
 
 require (
 	gioui.org v0.10.3
 	github.com/lupppig/sona v0.0.0-00010101000000-000000000000
-	golang.org/x/sys v0.45.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
